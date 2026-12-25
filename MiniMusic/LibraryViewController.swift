@@ -65,7 +65,7 @@ final class LibraryViewController: UIViewController {
         collectionView.register(ListItemCell.self, forCellWithReuseIdentifier: "list")
         collectionView.register(AlbumGridCell.self, forCellWithReuseIdentifier: "album")
         collectionView.register(SectionHeaderView.self,
-                                forSupplementaryViewOfKind: UICollectionViewFlowLayout.elementKindSectionHeader,
+                                forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
                                 withReuseIdentifier: "header")
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(collectionView)
@@ -305,7 +305,7 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
                         viewForSupplementaryElementOfKind kind: String,
                         at indexPath: IndexPath) -> UICollectionReusableView {
         let header = collectionView.dequeueReusableSupplementaryView(
-            ofKind: UICollectionViewFlowLayout.elementKindSectionHeader,
+            ofKind: UICollectionView.elementKindSectionHeader,
             withReuseIdentifier: "header", for: indexPath) as! SectionHeaderView
         if case .home = mode, indexPath.section == 1 {
             header.configure(title: "最近添加", isCategoryHeader: true)
