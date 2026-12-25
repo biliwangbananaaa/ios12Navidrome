@@ -1,0 +1,373 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 50;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100829BDCDFF208113454A51 = {
+			isa = PBXBuildFile;
+			fileRef = 77B2DC3809E2C56AC9CA9497 /* Assets.xcassets */;
+		};
+		4E0829B149057F2DA0A8F38B = {
+			isa = PBXBuildFile;
+			fileRef = 29AC7F7D5D36ADE88374498B /* LibraryViewController.swift */;
+		};
+		5FA054A510A0A75D9ADCC0C7 = {
+			isa = PBXBuildFile;
+			fileRef = B03F64B7705FB4778CF2A3AC /* MainContainerController.swift */;
+		};
+		714774845DFB748BBB450906 = {
+			isa = PBXBuildFile;
+			fileRef = 5F8AB18C4E05B80CC1C2488E /* AppDelegate.swift */;
+		};
+		805288A098EE3AA6DECF5E9C = {
+			isa = PBXBuildFile;
+			fileRef = 9DEBB8241EBDA97AD7991C36 /* SubsonicAPI.swift */;
+		};
+		99688D5BD80497C150702993 = {
+			isa = PBXBuildFile;
+			fileRef = 150FDCF5CCF7C4EC8EABFB9B /* LaunchScreen.xib */;
+		};
+		A0C824816203E72DBDC06600 = {
+			isa = PBXBuildFile;
+			fileRef = 2CE8E14D014995297BB36916 /* ImageDownsampler.swift */;
+		};
+		A625230E569544229370565C = {
+			isa = PBXBuildFile;
+			fileRef = DCCF7735154FFAF8EA84A90A /* SongListViewController.swift */;
+		};
+		C2D8B64EE9DFF444E08AF172 = {
+			isa = PBXBuildFile;
+			fileRef = 56C42CE37251474CE8503E4B /* AudioEngine.swift */;
+		};
+		CCD193C992E00D53918C5448 = {
+			isa = PBXBuildFile;
+			fileRef = 057EA62DEC8E40518492F5BE /* PlayerSheetController.swift */;
+		};
+		FA6383CF8EE820807F65A1A3 = {
+			isa = PBXBuildFile;
+			fileRef = D8274657D4DF604E57101AE7 /* iPadSidebarController.swift */;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		057EA62DEC8E40518492F5BE = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PlayerSheetController.swift;
+			sourceTree = "<group>";
+		};
+		062E2BDBFB4DCA92C93F543C = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = MiniMusic.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		150FDCF5CCF7C4EC8EABFB9B = {
+			isa = PBXFileReference;
+			lastKnownFileType = file.xib;
+			path = LaunchScreen.xib;
+			sourceTree = "<group>";
+		};
+		205AAACC2DB083E58F3C0AB1 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		29AC7F7D5D36ADE88374498B = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LibraryViewController.swift;
+			sourceTree = "<group>";
+		};
+		2CE8E14D014995297BB36916 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ImageDownsampler.swift;
+			sourceTree = "<group>";
+		};
+		56C42CE37251474CE8503E4B = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AudioEngine.swift;
+			sourceTree = "<group>";
+		};
+		5F8AB18C4E05B80CC1C2488E = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AppDelegate.swift;
+			sourceTree = "<group>";
+		};
+		77B2DC3809E2C56AC9CA9497 = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			path = Assets.xcassets;
+			sourceTree = "<group>";
+		};
+		9DEBB8241EBDA97AD7991C36 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SubsonicAPI.swift;
+			sourceTree = "<group>";
+		};
+		B03F64B7705FB4778CF2A3AC = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MainContainerController.swift;
+			sourceTree = "<group>";
+		};
+		D8274657D4DF604E57101AE7 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = iPadSidebarController.swift;
+			sourceTree = "<group>";
+		};
+		DCCF7735154FFAF8EA84A90A = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SongListViewController.swift;
+			sourceTree = "<group>";
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C6885062F9C0226D987506C2 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3CFDC29C04B7470166D1A9F0 = {
+			isa = PBXGroup;
+			children = (
+				5F8AB18C4E05B80CC1C2488E /* AppDelegate.swift */,
+				9DEBB8241EBDA97AD7991C36 /* SubsonicAPI.swift */,
+				56C42CE37251474CE8503E4B /* AudioEngine.swift */,
+				2CE8E14D014995297BB36916 /* ImageDownsampler.swift */,
+				B03F64B7705FB4778CF2A3AC /* MainContainerController.swift */,
+				D8274657D4DF604E57101AE7 /* iPadSidebarController.swift */,
+				29AC7F7D5D36ADE88374498B /* LibraryViewController.swift */,
+				DCCF7735154FFAF8EA84A90A /* SongListViewController.swift */,
+				057EA62DEC8E40518492F5BE /* PlayerSheetController.swift */,
+				77B2DC3809E2C56AC9CA9497 /* Assets.xcassets */,
+				150FDCF5CCF7C4EC8EABFB9B /* LaunchScreen.xib */,
+				205AAACC2DB083E58F3C0AB1 /* Info.plist */,
+			);
+			path = MiniMusic;
+			sourceTree = "<group>";
+		};
+		40D15A6EDE13365DB3D584F1 = {
+			isa = PBXGroup;
+			children = (
+				062E2BDBFB4DCA92C93F543C /* MiniMusic.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F325B02E83A311CE2D2952F3 = {
+			isa = PBXGroup;
+			children = (
+				3CFDC29C04B7470166D1A9F0 /* MiniMusic */,
+				40D15A6EDE13365DB3D584F1 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D0C16F20D92FA4430D8C5B95 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7DBD3F234BA7BBD7B7A3B395 /* Build configuration list for PBXNativeTarget "MiniMusic" */;
+			buildPhases = (
+				7E361C48C3BE31F0504EE2D1 /* Sources */,
+				C6885062F9C0226D987506C2 /* Frameworks */,
+				FB09AA7A58D6EDAD60374F7C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MiniMusic;
+			productName = MiniMusic;
+			productReference = 062E2BDBFB4DCA92C93F543C /* MiniMusic.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		2CC0DE4C4A3257FFCB88D59E = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 1200;
+				ORGANIZATIONNAME = MiniMusic;
+				TargetAttributes = {
+					D0C16F20D92FA4430D8C5B95 = {
+						CreatedOnToolsVersion = 12.0;
+					};
+				};
+			};
+			buildConfigurationList = 0B4392D041E55809F04D3433 /* Build configuration list for PBXProject "MiniMusic" */;
+			compatibilityVersion = "Xcode 9.3";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = F325B02E83A311CE2D2952F3;
+			productRefGroup = 40D15A6EDE13365DB3D584F1 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D0C16F20D92FA4430D8C5B95 /* MiniMusic */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		FB09AA7A58D6EDAD60374F7C = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100829BDCDFF208113454A51 /* Assets.xcassets in Resources */,
+				99688D5BD80497C150702993 /* LaunchScreen.xib in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7E361C48C3BE31F0504EE2D1 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				714774845DFB748BBB450906 /* AppDelegate.swift in Sources */,
+				805288A098EE3AA6DECF5E9C /* SubsonicAPI.swift in Sources */,
+				C2D8B64EE9DFF444E08AF172 /* AudioEngine.swift in Sources */,
+				A0C824816203E72DBDC06600 /* ImageDownsampler.swift in Sources */,
+				5FA054A510A0A75D9ADCC0C7 /* MainContainerController.swift in Sources */,
+				FA6383CF8EE820807F65A1A3 /* iPadSidebarController.swift in Sources */,
+				4E0829B149057F2DA0A8F38B /* LibraryViewController.swift in Sources */,
+				A625230E569544229370565C /* SongListViewController.swift in Sources */,
+				CCD193C992E00D53918C5448 /* PlayerSheetController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A1ACBDFDB136F2FBAD6F5032 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MiniMusic/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+				"$(inherited)",
+				"@executable_path/Frameworks",
+			);
+				PRODUCT_BUNDLE_IDENTIFIER = com.minimusic.ios12;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		C330440A814261BD6B1FFFF7 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		C98CDD651D126C84F4EB9A8C = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MiniMusic/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+				"$(inherited)",
+				"@executable_path/Frameworks",
+			);
+				PRODUCT_BUNDLE_IDENTIFIER = com.minimusic.ios12;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+			};
+			name = Debug;
+		};
+		FD4271746FBE650E31E6DBF0 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0B4392D041E55809F04D3433 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FD4271746FBE650E31E6DBF0,
+				C330440A814261BD6B1FFFF7,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7DBD3F234BA7BBD7B7A3B395 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C98CDD651D126C84F4EB9A8C,
+				A1ACBDFDB136F2FBAD6F5032,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = 2CC0DE4C4A3257FFCB88D59E /* Project object */;
+}

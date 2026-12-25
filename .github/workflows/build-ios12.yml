@@ -1,0 +1,70 @@
+name: Build MiniMusic iOS 12 IPA (Xcode 26)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Bundle Identifier（免费开发者证书侧载建议使用自己独有的 Bundle ID）"
+        required: true
+        default: "com.minimusic.ios12"
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-unsigned-ipa:
+    name: Build unsigned iOS 12.0 IPA (macos-26 + Xcode 26)
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_26=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_26" ] && [ -d "$XCODE_26/Contents/Developer" ]; then
+            sudo xcode-select -s "$XCODE_26/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Build MiniMusic.app (Release, unsigned, iOS 12.0)
+        env:
+          BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.minimusic.ios12' }}
+        run: |
+          xcodebuild \
+            -project MiniMusic.xcodeproj \
+            -scheme MiniMusic \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            IPHONEOS_DEPLOYMENT_TARGET=12.0 \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build
+
+      - name: Package Payload into unsigned IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/MiniMusic.app"
+          ls -la "$APP_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          cd build/ipa
+          /usr/bin/zip -qry ../MiniMusic-unsigned.ipa Payload
+          cd ../..
+          ls -lh build/MiniMusic-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiniMusic-unsigned-ipa
+          path: build/MiniMusic-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

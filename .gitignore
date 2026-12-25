@@ -1,0 +1,17 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+
+# macOS
+.DS_Store
+
+# Local test cache (when running CLI tests on macOS)
+subsonic_cache/
+
+# Python
+__pycache__/
+*.pyc
