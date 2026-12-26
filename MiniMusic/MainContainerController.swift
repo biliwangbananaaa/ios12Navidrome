@@ -617,63 +617,20 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     }
 
     private func inputCell(_ field: UITextField, label: String) -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        cell.textLabel?.text = label
-        cell.textLabel?.font = UIFont.systemFont(ofSize: 16)
-        cell.textLabel?.textColor = Theme.primaryText
-        cell.selectionStyle = .none
-        let rightWidth = max(120, tableView.bounds.width - 112)
-        field.frame = CGRect(x: 96, y: 11, width: rightWidth, height: 28)
-        field.autoresizingMask = [.flexibleWidth]
-        cell.contentView.addSubview(field)
+        let cell = SettingsInputCell(label: label, field: field)
         return cell
     }
 
     private func makeProfileCell() -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        cell.selectionStyle = .none
-        let w = max(320, tableView.bounds.width)
-
-        avatarPreview.frame = CGRect(x: 16, y: 14, width: 56, height: 56)
-        cell.contentView.addSubview(avatarPreview)
-
-        let hint = UILabel(frame: CGRect(x: 86, y: 12, width: w - 102, height: 16))
-        hint.text = "自定义名字"
-        hint.font = UIFont.systemFont(ofSize: 12)
-        hint.textColor = Theme.secondaryText
-        cell.contentView.addSubview(hint)
-
-        profileNameField.frame = CGRect(x: 86, y: 32, width: w - 102, height: 36)
-        profileNameField.autoresizingMask = [.flexibleWidth]
-        cell.contentView.addSubview(profileNameField)
-
-        // 预设 5 种圆形头像底色 + 右侧「选本地照片」按钮
-        let colors = UserProfileStore.presetColors
-        let selectedIdx = UserProfileStore.shared.colorIndex
-        let hasPhoto = UserProfileStore.shared.avatarImage() != nil
-        for (i, c) in colors.enumerated() {
-            let btn = UIButton(type: .custom)
-            btn.tag = i
-            btn.frame = CGRect(x: 16 + CGFloat(i) * 34, y: 84, width: 26, height: 26)
-            btn.backgroundColor = c
-            btn.layer.cornerRadius = 13
-            if !hasPhoto && i == selectedIdx {
-                btn.layer.borderWidth = 2.5
-                btn.layer.borderColor = Theme.primaryText.cgColor
-            }
-            btn.addTarget(self, action: #selector(swatchTapped(_:)), for: .touchUpInside)
-            cell.contentView.addSubview(btn)
-        }
-
-        let photoBtn = UIButton(type: .system)
-        photoBtn.setTitle("选择照片", for: .normal)
-        photoBtn.setTitleColor(Theme.accent, for: .normal)
-        photoBtn.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .medium)
-        photoBtn.frame = CGRect(x: w - 96, y: 80, width: 80, height: 34)
-        photoBtn.autoresizingMask = [.flexibleLeftMargin]
-        photoBtn.addTarget(self, action: #selector(pickAvatarPhoto), for: .touchUpInside)
-        cell.contentView.addSubview(photoBtn)
-
+        let cell = SettingsProfileCell(
+            avatarView: avatarPreview,
+            nameField: profileNameField,
+            selectedIndex: UserProfileStore.shared.colorIndex,
+            hasPhoto: UserProfileStore.shared.avatarImage() != nil,
+            target: self,
+            swatchAction: #selector(swatchTapped(_:)),
+            photoAction: #selector(pickAvatarPhoto)
+        )
         return cell
     }
 
@@ -764,7 +721,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     }
 
     override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        if indexPath.section == 0 { return 124 }
+        if indexPath.section == 0 { return 132 }
         if indexPath.section == 3 { return 56 }
         if indexPath.section == 2 && indexPath.row == 1 { return 64 }
         return 50
@@ -830,5 +787,96 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             runConnectionTest()
         }
         return true
+    }
+}
+
+// MARK: - 设置页专用自适应 Cell（在 layoutSubviews 用真实 contentView.bounds 布局，避免 320→375pt 缩放越界遮挡）
+
+private final class SettingsInputCell: UITableViewCell {
+    private let leftLabel = UILabel()
+    private weak var field: UITextField?
+
+    init(label: String, field: UITextField) {
+        self.field = field
+        super.init(style: .default, reuseIdentifier: nil)
+        selectionStyle = .none
+        leftLabel.text = label
+        leftLabel.font = UIFont.systemFont(ofSize: 16)
+        leftLabel.textColor = Theme.primaryText
+        contentView.addSubview(leftLabel)
+        field.autoresizingMask = []
+        contentView.addSubview(field)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = contentView.bounds.width, h = contentView.bounds.height
+        leftLabel.frame = CGRect(x: 16, y: 0, width: 72, height: h)
+        let fieldX: CGFloat = 94
+        field?.frame = CGRect(x: fieldX, y: (h - 32) / 2, width: max(80, w - fieldX - 16), height: 32)
+    }
+}
+
+private final class SettingsProfileCell: UITableViewCell {
+    private weak var avatarView: UIView?
+    private weak var nameField: UITextField?
+    private let hintLabel = UILabel()
+    private var swatches: [UIButton] = []
+    private let photoButton = UIButton(type: .system)
+
+    init(avatarView: UIView, nameField: UITextField, selectedIndex: Int, hasPhoto: Bool,
+         target: Any?, swatchAction: Selector, photoAction: Selector) {
+        self.avatarView = avatarView
+        self.nameField = nameField
+        super.init(style: .default, reuseIdentifier: nil)
+        selectionStyle = .none
+
+        hintLabel.text = "自定义名字"
+        hintLabel.font = UIFont.systemFont(ofSize: 12)
+        hintLabel.textColor = Theme.secondaryText
+
+        nameField.autoresizingMask = []
+        contentView.addSubview(avatarView)
+        contentView.addSubview(hintLabel)
+        contentView.addSubview(nameField)
+
+        for (i, c) in UserProfileStore.presetColors.enumerated() {
+            let btn = UIButton(type: .custom)
+            btn.tag = i
+            btn.backgroundColor = c
+            btn.layer.cornerRadius = 13
+            if !hasPhoto && i == selectedIndex {
+                btn.layer.borderWidth = 2.5
+                btn.layer.borderColor = Theme.primaryText.cgColor
+            }
+            btn.addTarget(target, action: swatchAction, for: .touchUpInside)
+            swatches.append(btn)
+            contentView.addSubview(btn)
+        }
+
+        photoButton.setTitle("选择照片", for: .normal)
+        photoButton.setTitleColor(Theme.accent, for: .normal)
+        photoButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        photoButton.contentHorizontalAlignment = .right
+        photoButton.addTarget(target, action: photoAction, for: .touchUpInside)
+        contentView.addSubview(photoButton)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = contentView.bounds.width
+        avatarView?.frame = CGRect(x: 20, y: 16, width: 56, height: 56)
+        hintLabel.frame = CGRect(x: 90, y: 14, width: max(80, w - 110), height: 16)
+        nameField?.frame = CGRect(x: 90, y: 34, width: max(80, w - 110), height: 36)
+
+        // 颜色圆点留足左右与底部边距（左起 24pt，间距 36pt，底部留 18pt）
+        for (i, btn) in swatches.enumerated() {
+            btn.frame = CGRect(x: 24 + CGFloat(i) * 36, y: 88, width: 26, height: 26)
+        }
+        photoButton.frame = CGRect(x: w - 20 - 80, y: 84, width: 80, height: 34)
     }
 }

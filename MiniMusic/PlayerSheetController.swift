@@ -287,8 +287,6 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     // 音量条上方 4 键（从左到右：随机 · 循环 · AirPlay · 更多）
     private let shuffleButton = UIButton(type: .custom)
     private let repeatButton = UIButton(type: .custom)
-    private let airplayContainer = UIView()
-    private let airplayIconView = UIImageView()
     private let routePickerView = AVRoutePickerView()
     private let moreButton = UIButton(type: .custom)
 
@@ -449,17 +447,11 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         repeatButton.tintColor = Theme.secondaryText
         repeatButton.addTarget(self, action: #selector(repeatTapped), for: .touchUpInside)
 
-        // 原生 AVRoutePickerView 叠加自定义粉红 AirPlay 矢量图标
-        airplayIconView.image = IconFactory.image(.airplay, size: 24)
-        airplayIconView.tintColor = Theme.accent
-        airplayIconView.contentMode = .scaleAspectFit
-        airplayIconView.isUserInteractionEnabled = false
-        routePickerView.tintColor = .clear
-        routePickerView.activeTintColor = .clear
-        airplayContainer.addSubview(airplayIconView)
-        airplayContainer.addSubview(routePickerView)
+        // 直接使用原生 AVRoutePickerView（iOS 11+ 自带清晰 AirPlay 图标），避免叠两层图标发糊
+        routePickerView.tintColor = Theme.accent
+        routePickerView.activeTintColor = Theme.accent
 
-        moreButton.setImage(IconFactory.image(.moreDots, size: 24), for: .normal)
+        moreButton.setImage(IconFactory.image(.moreDots, size: 22), for: .normal)
         moreButton.tintColor = Theme.accent
         moreButton.addTarget(self, action: #selector(moreTapped), for: .touchUpInside)
 
@@ -478,7 +470,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
 
         for v in [slider, currentTimeLabel, remainingTimeLabel, titleLabel, subtitleLabel,
                   prevButton, playPauseButton, nextButton,
-                  shuffleButton, repeatButton, airplayContainer, moreButton,
+                  shuffleButton, repeatButton, routePickerView, moreButton,
                   volLowIcon, volumeView, volHighIcon] {
             nowPlayingContainer.addSubview(v)
         }
@@ -533,11 +525,11 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let w = view.bounds.width, h = view.bounds.height
-        let topSafe = view.safeAreaInsets.top
         let bottomSafe = view.safeAreaInsets.bottom
 
-        let grabberH: CGFloat = 30
-        grabberView.frame = CGRect(x: 0, y: topSafe + 4, width: w, height: grabberH)
+        // 卡片本身已由 SheetPresentationController 放置在状态栏下方，grabber 直接从卡片顶部 6pt 开始
+        let grabberH: CGFloat = 28
+        grabberView.frame = CGRect(x: 0, y: 6, width: w, height: grabberH)
 
         let tableY = grabberView.frame.maxY
         let tableH = max(0, h - tableY)
@@ -556,19 +548,19 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         let volH: CGFloat = 28
         let volY = h - 12 - volH
         let utilH: CGFloat = 40
-        let utilY = volY - 6 - utilH
-        let transH: CGFloat = 62
-        let transY = utilY - 6 - transH
+        let utilY = volY - 10 - utilH
+        let transH: CGFloat = 64
+        let transY = utilY - 10 - transH
         let subY = transY - 10 - 22
         let titleY = subY - 4 - 26
-        let timeY = titleY - 14 - 16
+        let timeY = titleY - 12 - 16
         let sliderH: CGFloat = 24
         let sliderY = timeY - sliderH
 
-        let pagerTop: CGFloat = 6
+        let pagerTop: CGFloat = 4
         let dotsY = sliderY - 12
-        let pagerH = max(180, dotsY - pagerTop - 6)
-        let coverSide = min(w - 56, min(296, pagerH - 4))
+        let pagerH = max(170, dotsY - pagerTop - 6)
+        let coverSide = min(w - 56, min(286, pagerH - 4))
 
         pagerScrollView.frame = CGRect(x: 0, y: pagerTop, width: w, height: pagerH)
         pagerScrollView.contentSize = CGSize(width: w * 2, height: pagerH)
@@ -592,18 +584,18 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         subtitleLabel.frame = CGRect(x: 20, y: subY, width: max(0, w - 40), height: 22)
 
         let midY = transY + transH / 2
-        playPauseButton.frame = CGRect(x: w / 2 - 34, y: midY - 34, width: 68, height: 68)
-        prevButton.frame = CGRect(x: w / 2 - 96 - 30, y: midY - 30, width: 60, height: 60)
-        nextButton.frame = CGRect(x: w / 2 + 96 - 30, y: midY - 30, width: 60, height: 60)
+        playPauseButton.frame = CGRect(x: w / 2 - 32, y: midY - 32, width: 64, height: 64)
+        prevButton.frame = CGRect(x: w / 2 - 96 - 28, y: midY - 28, width: 56, height: 56)
+        nextButton.frame = CGRect(x: w / 2 + 96 - 28, y: midY - 28, width: 56, height: 56)
 
-        // 音量条上方 4 键均分（随机 · 循环 · AirPlay · 更多）
-        let slotW = (w - 32) / 4
-        shuffleButton.frame = CGRect(x: 16, y: utilY, width: slotW, height: utilH)
-        repeatButton.frame = CGRect(x: 16 + slotW, y: utilY, width: slotW, height: utilH)
-        airplayContainer.frame = CGRect(x: 16 + slotW * 2, y: utilY, width: slotW, height: utilH)
-        airplayIconView.frame = CGRect(x: (slotW - 24) / 2, y: (utilH - 24) / 2, width: 24, height: 24)
-        routePickerView.frame = airplayContainer.bounds
-        moreButton.frame = CGRect(x: 16 + slotW * 3, y: utilY, width: slotW, height: utilH)
+        // 音量条上方 4 键均分（随机 · 循环 · AirPlay · 更多），居中 36×36 清晰图标
+        let slotW = (w - 48) / 4
+        let baseX: CGFloat = 24
+        shuffleButton.frame = CGRect(x: baseX, y: utilY, width: slotW, height: utilH)
+        repeatButton.frame = CGRect(x: baseX + slotW, y: utilY, width: slotW, height: utilH)
+        let airplayCenterX = baseX + slotW * 2.5
+        routePickerView.frame = CGRect(x: airplayCenterX - 18, y: utilY + (utilH - 36) / 2, width: 36, height: 36)
+        moreButton.frame = CGRect(x: baseX + slotW * 3, y: utilY, width: slotW, height: utilH)
 
         // 音量条 + 两端灰色喇叭矢量图标
         volLowIcon.frame = CGRect(x: 24, y: volY + (volH - 16) / 2, width: 16, height: 16)
@@ -1396,7 +1388,10 @@ private final class SheetPresentationController: UIPresentationController {
 
     override var frameOfPresentedViewInContainerView: CGRect {
         let b = containerView?.bounds ?? UIScreen.main.bounds
-        return CGRect(x: 0, y: 12, width: b.width, height: max(0, b.height - 12))
+        // 严格避开状态栏（iPhone 6 为 20pt，刘海屏为 44pt），顶部留 6pt 压暗缝隙不与状态栏重叠
+        let statusH = max(20, containerView?.safeAreaInsets.top ?? 20)
+        let topY = statusH + 6
+        return CGRect(x: 0, y: topY, width: b.width, height: max(0, b.height - topY))
     }
 
     override func presentationTransitionWillBegin() {

@@ -191,30 +191,60 @@ enum IconFactory {
             fillRoundRect(0.19, 0.20, 0.11, 0.60, 0.04)
         case .shuffle:
             strokePath { p in
-                p.move(to: CGPoint(x: 0.08 * s, y: 0.29 * s))
-                p.addCurve(to: CGPoint(x: 0.80 * s, y: 0.71 * s), controlPoint1: CGPoint(x: 0.42 * s, y: 0.29 * s), controlPoint2: CGPoint(x: 0.56 * s, y: 0.71 * s))
-                p.move(to: CGPoint(x: 0.08 * s, y: 0.71 * s))
-                p.addCurve(to: CGPoint(x: 0.80 * s, y: 0.29 * s), controlPoint1: CGPoint(x: 0.42 * s, y: 0.71 * s), controlPoint2: CGPoint(x: 0.56 * s, y: 0.29 * s))
+                p.lineWidth = max(1.6, s * 0.082)
+                p.move(to: CGPoint(x: 0.10 * s, y: 0.30 * s))
+                p.addCurve(to: CGPoint(x: 0.78 * s, y: 0.70 * s),
+                           controlPoint1: CGPoint(x: 0.42 * s, y: 0.30 * s),
+                           controlPoint2: CGPoint(x: 0.54 * s, y: 0.70 * s))
+                p.move(to: CGPoint(x: 0.10 * s, y: 0.70 * s))
+                p.addCurve(to: CGPoint(x: 0.78 * s, y: 0.30 * s),
+                           controlPoint1: CGPoint(x: 0.42 * s, y: 0.70 * s),
+                           controlPoint2: CGPoint(x: 0.54 * s, y: 0.30 * s))
             }
-            fillTriangle(0.75, 0.18, 0.75, 0.40, 0.96, 0.29)
-            fillTriangle(0.75, 0.60, 0.75, 0.82, 0.96, 0.71)
+            for (tipY, aY, bY) in [(CGFloat(0.30), CGFloat(0.18), CGFloat(0.42)), (0.70, 0.58, 0.82)] {
+                let tri = UIBezierPath()
+                tri.move(to: CGPoint(x: 0.74 * s, y: aY * s))
+                tri.addLine(to: CGPoint(x: 0.94 * s, y: tipY * s))
+                tri.addLine(to: CGPoint(x: 0.74 * s, y: bY * s))
+                tri.close()
+                tri.fill()
+            }
         case .repeatAll, .repeatOne:
             strokePath { p in
-                p.move(to: CGPoint(x: 0.14 * s, y: 0.48 * s))
-                p.addCurve(to: CGPoint(x: 0.86 * s, y: 0.48 * s), controlPoint1: CGPoint(x: 0.14 * s, y: 0.22 * s), controlPoint2: CGPoint(x: 0.86 * s, y: 0.22 * s))
-                p.move(to: CGPoint(x: 0.86 * s, y: 0.52 * s))
-                p.addCurve(to: CGPoint(x: 0.14 * s, y: 0.52 * s), controlPoint1: CGPoint(x: 0.86 * s, y: 0.78 * s), controlPoint2: CGPoint(x: 0.14 * s, y: 0.78 * s))
+                p.lineWidth = max(1.6, s * 0.082)
+                // 顶部向右圆角折线
+                p.move(to: CGPoint(x: 0.16 * s, y: 0.44 * s))
+                p.addLine(to: CGPoint(x: 0.16 * s, y: 0.34 * s))
+                p.addQuadCurve(to: CGPoint(x: 0.30 * s, y: 0.22 * s), controlPoint: CGPoint(x: 0.16 * s, y: 0.22 * s))
+                p.addLine(to: CGPoint(x: 0.76 * s, y: 0.22 * s))
+                // 底部向左圆角折线
+                p.move(to: CGPoint(x: 0.84 * s, y: 0.56 * s))
+                p.addLine(to: CGPoint(x: 0.84 * s, y: 0.66 * s))
+                p.addQuadCurve(to: CGPoint(x: 0.70 * s, y: 0.78 * s), controlPoint: CGPoint(x: 0.84 * s, y: 0.78 * s))
+                p.addLine(to: CGPoint(x: 0.24 * s, y: 0.78 * s))
             }
-            fillTriangle(0.75, 0.42, 0.97, 0.42, 0.86, 0.60)
-            fillTriangle(0.03, 0.58, 0.25, 0.58, 0.14, 0.40)
+            let topArr = UIBezierPath()
+            topArr.move(to: CGPoint(x: 0.72 * s, y: 0.11 * s))
+            topArr.addLine(to: CGPoint(x: 0.92 * s, y: 0.22 * s))
+            topArr.addLine(to: CGPoint(x: 0.72 * s, y: 0.33 * s))
+            topArr.close()
+            topArr.fill()
+
+            let botArr = UIBezierPath()
+            botArr.move(to: CGPoint(x: 0.28 * s, y: 0.67 * s))
+            botArr.addLine(to: CGPoint(x: 0.08 * s, y: 0.78 * s))
+            botArr.addLine(to: CGPoint(x: 0.28 * s, y: 0.89 * s))
+            botArr.close()
+            botArr.fill()
+
             if kind == .repeatOne {
                 let attrs: [NSAttributedString.Key: Any] = [
-                    NSAttributedString.Key.font: UIFont.boldSystemFont(ofSize: s * 0.30),
+                    NSAttributedString.Key.font: UIFont.boldSystemFont(ofSize: s * 0.34),
                     NSAttributedString.Key.foregroundColor: UIColor.black
                 ]
                 let str = NSString(string: "1")
                 let sz = str.size(withAttributes: attrs)
-                str.draw(at: CGPoint(x: (s - sz.width) / 2, y: (s - sz.height) / 2 + s * 0.01), withAttributes: attrs)
+                str.draw(at: CGPoint(x: (s - sz.width) / 2, y: (s - sz.height) / 2), withAttributes: attrs)
             }
         case .chevron:
             strokePath { p in
