@@ -1,5 +1,6 @@
 import UIKit
 import AVFoundation
+import ImageIO
 
 // MARK: - 全局主题与通知常量（严格对齐规范 3.1，纯 iOS 12 静态颜色，零动态材质开销）
 
@@ -66,8 +67,11 @@ enum Theme {
 enum IconFactory {
     enum Kind {
         case library, playlist, search, settings
-        case play, pause, next, prev, shuffle, repeatAll, repeatOne
+        case play, pause, next, prev, prevDouble, nextDouble
+        case shuffle, repeatAll, repeatOne
         case chevron, chevronDown, clock, person, album, musicNote
+        case airplay, moreDots, volLow, volHigh
+        case heart, heartSlash, cloudDown, playNext, addPlaylist, share, plus, dragHandle
     }
 
     private static var cache: [String: UIImage] = [:]
@@ -258,10 +262,324 @@ enum IconFactory {
             fillRoundRect(0.36, 0.22, 0.045, 0.49, 0.01)
             fillRoundRect(0.73, 0.22, 0.045, 0.49, 0.01)
             fillRoundRect(0.36, 0.22, 0.415, 0.09, 0.01)
+        case .prevDouble:
+            fillTriangle(0.50, 0.25, 0.50, 0.75, 0.08, 0.50)
+            fillTriangle(0.92, 0.25, 0.92, 0.75, 0.50, 0.50)
+        case .nextDouble:
+            fillTriangle(0.08, 0.25, 0.08, 0.75, 0.50, 0.50)
+            fillTriangle(0.50, 0.25, 0.50, 0.75, 0.92, 0.50)
+        case .airplay:
+            for r in [CGFloat(0.14), 0.27, 0.40] {
+                strokePath { p in
+                    p.lineWidth = max(1.4, s * 0.075)
+                    p.addArc(withCenter: CGPoint(x: 0.50 * s, y: 0.52 * s), radius: r * s,
+                             startAngle: 0.75 * .pi, endAngle: 2.25 * .pi, clockwise: true)
+                }
+            }
+            fillTriangle(0.50, 0.58, 0.30, 0.88, 0.70, 0.88)
+        case .moreDots:
+            for cx in [CGFloat(0.22), 0.50, 0.78] {
+                ctx.fillEllipse(in: CGRect(x: (cx - 0.09) * s, y: 0.41 * s, width: 0.18 * s, height: 0.18 * s))
+            }
+        case .volLow:
+            let p = UIBezierPath()
+            p.move(to: CGPoint(x: 0.18 * s, y: 0.38 * s))
+            p.addLine(to: CGPoint(x: 0.38 * s, y: 0.38 * s))
+            p.addLine(to: CGPoint(x: 0.62 * s, y: 0.20 * s))
+            p.addLine(to: CGPoint(x: 0.62 * s, y: 0.80 * s))
+            p.addLine(to: CGPoint(x: 0.38 * s, y: 0.62 * s))
+            p.addLine(to: CGPoint(x: 0.18 * s, y: 0.62 * s))
+            p.close()
+            p.fill()
+        case .volHigh:
+            let p = UIBezierPath()
+            p.move(to: CGPoint(x: 0.08 * s, y: 0.38 * s))
+            p.addLine(to: CGPoint(x: 0.26 * s, y: 0.38 * s))
+            p.addLine(to: CGPoint(x: 0.46 * s, y: 0.20 * s))
+            p.addLine(to: CGPoint(x: 0.46 * s, y: 0.80 * s))
+            p.addLine(to: CGPoint(x: 0.26 * s, y: 0.62 * s))
+            p.addLine(to: CGPoint(x: 0.08 * s, y: 0.62 * s))
+            p.close()
+            p.fill()
+            for r in [CGFloat(0.16), 0.29, 0.42] {
+                strokePath { arc in
+                    arc.lineWidth = max(1.3, s * 0.068)
+                    arc.addArc(withCenter: CGPoint(x: 0.48 * s, y: 0.50 * s), radius: r * s,
+                               startAngle: -0.28 * .pi, endAngle: 0.28 * .pi, clockwise: true)
+                }
+            }
+        case .heart, .heartSlash:
+            let hp = UIBezierPath()
+            hp.move(to: CGPoint(x: 0.50 * s, y: 0.84 * s))
+            hp.addCurve(to: CGPoint(x: 0.12 * s, y: 0.38 * s),
+                        controlPoint1: CGPoint(x: 0.22 * s, y: 0.66 * s),
+                        controlPoint2: CGPoint(x: 0.12 * s, y: 0.52 * s))
+            hp.addArc(withCenter: CGPoint(x: 0.31 * s, y: 0.36 * s), radius: 0.19 * s, startAngle: .pi, endAngle: 0, clockwise: true)
+            hp.addArc(withCenter: CGPoint(x: 0.69 * s, y: 0.36 * s), radius: 0.19 * s, startAngle: .pi, endAngle: 0, clockwise: true)
+            hp.addCurve(to: CGPoint(x: 0.50 * s, y: 0.84 * s),
+                        controlPoint1: CGPoint(x: 0.88 * s, y: 0.52 * s),
+                        controlPoint2: CGPoint(x: 0.78 * s, y: 0.66 * s))
+            hp.close()
+            hp.fill()
+            if kind == .heartSlash {
+                ctx.setBlendMode(.clear)
+                strokePath { sp in
+                    sp.lineWidth = s * 0.14
+                    sp.move(to: CGPoint(x: 0.14 * s, y: 0.14 * s))
+                    sp.addLine(to: CGPoint(x: 0.86 * s, y: 0.86 * s))
+                }
+                ctx.setBlendMode(.normal)
+                strokePath { sp in
+                    sp.lineWidth = s * 0.075
+                    sp.move(to: CGPoint(x: 0.16 * s, y: 0.16 * s))
+                    sp.addLine(to: CGPoint(x: 0.84 * s, y: 0.84 * s))
+                }
+            }
+        case .cloudDown:
+            strokePath { p in
+                p.addArc(withCenter: CGPoint(x: 0.30 * s, y: 0.56 * s), radius: 0.16 * s, startAngle: 0.5 * .pi, endAngle: 1.55 * .pi, clockwise: true)
+                p.addArc(withCenter: CGPoint(x: 0.52 * s, y: 0.42 * s), radius: 0.20 * s, startAngle: 1.15 * .pi, endAngle: 1.95 * .pi, clockwise: true)
+                p.addArc(withCenter: CGPoint(x: 0.73 * s, y: 0.56 * s), radius: 0.14 * s, startAngle: 1.5 * .pi, endAngle: 0.5 * .pi, clockwise: true)
+                p.move(to: CGPoint(x: 0.50 * s, y: 0.48 * s))
+                p.addLine(to: CGPoint(x: 0.50 * s, y: 0.84 * s))
+                p.move(to: CGPoint(x: 0.37 * s, y: 0.71 * s))
+                p.addLine(to: CGPoint(x: 0.50 * s, y: 0.84 * s))
+                p.addLine(to: CGPoint(x: 0.63 * s, y: 0.71 * s))
+            }
+        case .playNext:
+            for y in [CGFloat(0.25), 0.48, 0.71] {
+                strokePath { p in
+                    p.move(to: CGPoint(x: 0.14 * s, y: y * s))
+                    p.addLine(to: CGPoint(x: (y < 0.3 ? 0.84 : 0.56) * s, y: y * s))
+                }
+            }
+            fillTriangle(0.68, 0.44, 0.68, 0.78, 0.92, 0.61)
+        case .addPlaylist:
+            ctx.fillEllipse(in: CGRect(x: 0.08 * s, y: 0.28 * s, width: 0.44 * s, height: 0.44 * s))
+            ctx.setBlendMode(.clear)
+            strokePath { p in
+                p.lineWidth = s * 0.08
+                p.move(to: CGPoint(x: 0.30 * s, y: 0.38 * s))
+                p.addLine(to: CGPoint(x: 0.30 * s, y: 0.62 * s))
+                p.move(to: CGPoint(x: 0.18 * s, y: 0.50 * s))
+                p.addLine(to: CGPoint(x: 0.42 * s, y: 0.50 * s))
+            }
+            ctx.setBlendMode(.normal)
+            for y in [CGFloat(0.32), 0.50, 0.68] {
+                strokePath { p in
+                    p.move(to: CGPoint(x: 0.60 * s, y: y * s))
+                    p.addLine(to: CGPoint(x: 0.90 * s, y: y * s))
+                }
+            }
+        case .share:
+            strokePath { p in
+                p.move(to: CGPoint(x: 0.50 * s, y: 0.62 * s))
+                p.addLine(to: CGPoint(x: 0.50 * s, y: 0.16 * s))
+                p.move(to: CGPoint(x: 0.34 * s, y: 0.32 * s))
+                p.addLine(to: CGPoint(x: 0.50 * s, y: 0.16 * s))
+                p.addLine(to: CGPoint(x: 0.66 * s, y: 0.32 * s))
+                p.move(to: CGPoint(x: 0.30 * s, y: 0.42 * s))
+                p.addLine(to: CGPoint(x: 0.18 * s, y: 0.42 * s))
+                p.addLine(to: CGPoint(x: 0.18 * s, y: 0.86 * s))
+                p.addLine(to: CGPoint(x: 0.82 * s, y: 0.86 * s))
+                p.addLine(to: CGPoint(x: 0.82 * s, y: 0.42 * s))
+                p.addLine(to: CGPoint(x: 0.70 * s, y: 0.42 * s))
+            }
+        case .plus:
+            strokePath { p in
+                p.lineWidth = max(1.8, s * 0.10)
+                p.move(to: CGPoint(x: 0.50 * s, y: 0.20 * s))
+                p.addLine(to: CGPoint(x: 0.50 * s, y: 0.80 * s))
+                p.move(to: CGPoint(x: 0.20 * s, y: 0.50 * s))
+                p.addLine(to: CGPoint(x: 0.80 * s, y: 0.50 * s))
+            }
+        case .dragHandle:
+            for y in [CGFloat(0.32), 0.50, 0.68] {
+                strokePath { p in
+                    p.lineWidth = max(1.6, s * 0.085)
+                    p.move(to: CGPoint(x: 0.18 * s, y: y * s))
+                    p.addLine(to: CGPoint(x: 0.82 * s, y: y * s))
+                }
+            }
         }
 
         let result = UIGraphicsGetImageFromCurrentImageContext()
         return (result ?? UIImage()).withRenderingMode(.alwaysTemplate)
+    }
+}
+
+// MARK: - 个人资料持久化与圆形头像控件（显示于资料库右上角，点击进入设置）
+
+final class UserProfileStore {
+    static let shared = UserProfileStore()
+
+    static let presetColors: [UIColor] = [
+        UIColor(red: 0xFA / 255.0, green: 0x2D / 255.0, blue: 0x48 / 255.0, alpha: 1.0), // 珊瑚红
+        UIColor(red: 0x00 / 255.0, green: 0x7A / 255.0, blue: 0xFF / 255.0, alpha: 1.0), // 晴空蓝
+        UIColor(red: 0x58 / 255.0, green: 0x56 / 255.0, blue: 0xD6 / 255.0, alpha: 1.0), // 暮光紫
+        UIColor(red: 0x34 / 255.0, green: 0xC7 / 255.0, blue: 0x59 / 255.0, alpha: 1.0), // 薄荷绿
+        UIColor(red: 0x2C / 255.0, green: 0x2C / 255.0, blue: 0x2E / 255.0, alpha: 1.0)  // 曜石黑
+    ]
+
+    private let nameKey = "mm_profile_name"
+    private let colorKey = "mm_profile_color_index"
+    private var cachedAvatar: UIImage?
+
+    private var avatarFileURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return docs.appendingPathComponent("profile_avatar.jpg", isDirectory: false)
+    }
+
+    var displayName: String {
+        get {
+            let saved = UserDefaults.standard.string(forKey: nameKey) ?? ""
+            if !saved.isEmpty { return saved }
+            let user = SubsonicAPI.shared.username
+            return user.isEmpty ? "MiniMusic" : user
+        }
+        set {
+            UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: nameKey)
+            NotificationCenter.default.post(name: .mmProfileChanged, object: nil)
+        }
+    }
+
+    var colorIndex: Int {
+        get {
+            let idx = UserDefaults.standard.integer(forKey: colorKey)
+            return max(0, min(idx, UserProfileStore.presetColors.count - 1))
+        }
+        set {
+            UserDefaults.standard.set(max(0, min(newValue, UserProfileStore.presetColors.count - 1)), forKey: colorKey)
+            NotificationCenter.default.post(name: .mmProfileChanged, object: nil)
+        }
+    }
+
+    var presetColor: UIColor {
+        return UserProfileStore.presetColors[colorIndex]
+    }
+
+    var initialText: String {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = trimmed.first else { return "M" }
+        return String(first).uppercased()
+    }
+
+    func avatarImage() -> UIImage? {
+        if let c = cachedAvatar { return c }
+        let url = avatarFileURL
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, opts) else { return nil }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 120
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else { return nil }
+        let img = renderCircularAvatar(cg: cg, side: 120)
+        cachedAvatar = img
+        return img
+    }
+
+    func saveAvatarImage(_ image: UIImage) {
+        guard let cg = image.cgImage else { return }
+        // 下采样为 120×120 正方形 JPEG（< 15KB），不占内存
+        let side = 120
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: cs, bitmapInfo: info) else { return }
+        ctx.interpolationQuality = .high
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        let scale = max(CGFloat(side) / w, CGFloat(side) / h)
+        let dw = w * scale, dh = h * scale
+        ctx.draw(cg, in: CGRect(x: (CGFloat(side) - dw) / 2, y: (CGFloat(side) - dh) / 2, width: dw, height: dh))
+        guard let cropped = ctx.makeImage() else { return }
+
+        if let dest = CGImageDestinationCreateWithURL(avatarFileURL as CFURL, "public.jpeg" as CFString, 1, nil) {
+            CGImageDestinationAddImage(dest, cropped, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+            CGImageDestinationFinalize(dest)
+        }
+        cachedAvatar = renderCircularAvatar(cg: cropped, side: side)
+        NotificationCenter.default.post(name: .mmProfileChanged, object: nil)
+    }
+
+    func clearAvatarImage() {
+        cachedAvatar = nil
+        try? FileManager.default.removeItem(at: avatarFileURL)
+        NotificationCenter.default.post(name: .mmProfileChanged, object: nil)
+    }
+
+    private func renderCircularAvatar(cg: CGImage, side: Int) -> UIImage {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: cs, bitmapInfo: info) else {
+            return UIImage(cgImage: cg)
+        }
+        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        ctx.addEllipse(in: rect)
+        ctx.clip()
+        ctx.draw(cg, in: rect)
+        guard let out = ctx.makeImage() else { return UIImage(cgImage: cg) }
+        return UIImage(cgImage: out, scale: UIScreen.main.scale, orientation: .up)
+    }
+}
+
+final class ProfileAvatarButton: UIControl {
+    private let imageView = UIImageView()
+    private let initialLabel = UILabel()
+    private let diameter: CGFloat
+
+    init(diameter: CGFloat = 34) {
+        self.diameter = diameter
+        super.init(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
+        imageView.contentMode = .scaleAspectFill
+        initialLabel.textAlignment = .center
+        initialLabel.textColor = .white
+        initialLabel.font = UIFont.boldSystemFont(ofSize: round(diameter * 0.44))
+        initialLabel.isUserInteractionEnabled = false
+        imageView.isUserInteractionEnabled = false
+
+        layer.cornerRadius = diameter / 2
+        layer.masksToBounds = false
+        addSubview(imageView)
+        addSubview(initialLabel)
+
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .mmProfileChanged, object: nil)
+        refresh()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.65 : 1.0 }
+    }
+
+    @objc func refresh() {
+        if let img = UserProfileStore.shared.avatarImage() {
+            imageView.image = img
+            imageView.isHidden = false
+            initialLabel.isHidden = true
+            backgroundColor = .clear
+        } else {
+            imageView.image = nil
+            imageView.isHidden = true
+            initialLabel.isHidden = false
+            initialLabel.text = UserProfileStore.shared.initialText
+            backgroundColor = UserProfileStore.shared.presetColor
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.width / 2
+        imageView.frame = bounds
+        initialLabel.frame = bounds
     }
 }
 

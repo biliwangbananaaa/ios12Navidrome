@@ -19,10 +19,13 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
     var onSearch: ((String) -> Void)?
 
     private let tableView = UITableView(frame: .zero, style: .grouped)
+    private let headerBar = UIView()
+    private let headerTitleLabel = UILabel()
+    private let profileNameLabel = UILabel()
+    private let avatarButton = ProfileAvatarButton(diameter: 32)
     private let searchBar = UISearchBar()
     private let searchContainer = UIView()
     private let searchBottomLine = Theme.makeHairlineView()
-    private let settingsBar = SidebarSettingsBar()
 
     private var playlists: [Playlist] = []
     private var currentSelection: SidebarSelection = .recentlyAdded
@@ -39,6 +42,21 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Theme.sidebarBackground
+
+        headerBar.backgroundColor = Theme.sidebarBackground
+        headerTitleLabel.text = "资料库"
+        headerTitleLabel.font = UIFont.boldSystemFont(ofSize: 22)
+        headerTitleLabel.textColor = Theme.primaryText
+        profileNameLabel.font = UIFont.systemFont(ofSize: 12)
+        profileNameLabel.textColor = Theme.secondaryText
+        profileNameLabel.textAlignment = .right
+        profileNameLabel.lineBreakMode = .byTruncatingTail
+        profileNameLabel.text = UserProfileStore.shared.displayName
+        avatarButton.addTarget(self, action: #selector(settingsTapped), for: .touchUpInside)
+        headerBar.addSubview(headerTitleLabel)
+        headerBar.addSubview(profileNameLabel)
+        headerBar.addSubview(avatarButton)
+        view.addSubview(headerBar)
 
         searchContainer.backgroundColor = Theme.sidebarBackground
         searchBar.delegate = self
@@ -73,11 +91,14 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
 
         view.addSubview(tableView)
 
-        settingsBar.addTarget(self, action: #selector(settingsTapped), for: .touchUpInside)
-        view.addSubview(settingsBar)
-
         NotificationCenter.default.addObserver(self, selector: #selector(serverConfigChanged),
                                                name: .mmServerConfigChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(profileChanged),
+                                               name: .mmProfileChanged, object: nil)
+    }
+
+    @objc private func profileChanged() {
+        profileNameLabel.text = UserProfileStore.shared.displayName
     }
 
     deinit {
@@ -96,15 +117,19 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
         super.viewDidLayoutSubviews()
         let w = view.bounds.width, h = view.bounds.height
         let topSafe = view.safeAreaInsets.top
-        let bottomSafe = view.safeAreaInsets.bottom
 
-        searchContainer.frame = CGRect(x: 0, y: 0, width: w, height: topSafe + 50)
-        searchBar.frame = CGRect(x: 6, y: topSafe + 3, width: w - 12, height: 44)
-        searchBottomLine.frame = CGRect(x: 0, y: topSafe + 50 - Theme.hairline, width: w, height: Theme.hairline)
+        headerBar.frame = CGRect(x: 0, y: 0, width: w, height: topSafe + 48)
+        headerTitleLabel.frame = CGRect(x: 16, y: topSafe + 8, width: 120, height: 32)
+        avatarButton.frame = CGRect(x: w - 16 - 32, y: topSafe + 8, width: 32, height: 32)
+        profileNameLabel.frame = CGRect(x: 140, y: topSafe + 14, width: max(0, avatarButton.frame.minX - 148), height: 20)
 
-        let settingsY = h - bottomSafe - 50
-        settingsBar.frame = CGRect(x: 0, y: max(0, settingsY), width: w, height: 50)
-        tableView.frame = CGRect(x: 0, y: topSafe + 50, width: w, height: max(0, settingsY - (topSafe + 50)))
+        let searchY = headerBar.frame.maxY
+        searchContainer.frame = CGRect(x: 0, y: searchY, width: w, height: 48)
+        searchBar.frame = CGRect(x: 6, y: 2, width: w - 12, height: 44)
+        searchBottomLine.frame = CGRect(x: 0, y: 48 - Theme.hairline, width: w, height: Theme.hairline)
+
+        let tableY = searchContainer.frame.maxY
+        tableView.frame = CGRect(x: 0, y: tableY, width: w, height: max(0, h - tableY))
     }
 
     // MARK: 数据加载
@@ -136,8 +161,6 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
     func select(_ selection: SidebarSelection, notify: Bool) {
         currentSelection = selection
         tableView.indexPathsForSelectedRows?.forEach { tableView.deselectRow(at: $0, animated: false) }
-        settingsBar.isSelected = (selection == .settings)
-        settingsBar.setNeedsDisplay()
 
         var target: IndexPath?
         switch selection {
@@ -170,14 +193,14 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        return section == 0 ? "资料库" : "播放列表"
+        return section == 0 ? "资料库" : "歌单"
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let container = UIView()
         container.backgroundColor = Theme.sidebarBackground
         let label = UILabel(frame: CGRect(x: 18, y: 8, width: 250, height: 22))
-        label.text = section == 0 ? "资料库" : "播放列表"
+        label.text = section == 0 ? "资料库" : "歌单"
         label.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
         label.textColor = Theme.secondaryText
         container.addSubview(label)
@@ -224,17 +247,12 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
             return
         }
         currentSelection = sel
-        settingsBar.isSelected = false
         select(sel, notify: true)
     }
 
     @objc private func settingsTapped() {
-        searchBar.text = ""
         searchBar.resignFirstResponder()
-        searchWorkItem?.cancel()
-        onSearch?("")
-        currentSelection = .settings
-        select(.settings, notify: true)
+        onSelect?(.settings)
     }
 
     // MARK: UISearchBar（300ms DispatchWorkItem 防抖，取消前序任务）
@@ -244,7 +262,6 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
         let trimmed = searchText.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
             tableView.indexPathsForSelectedRows?.forEach { tableView.deselectRow(at: $0, animated: false) }
-            settingsBar.isSelected = false
             onSearch?("")
             return
         }
@@ -252,7 +269,6 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
             guard let self = self else { return }
             let q = self.searchBar.text ?? ""
             self.tableView.indexPathsForSelectedRows?.forEach { self.tableView.deselectRow(at: $0, animated: false) }
-            self.settingsBar.isSelected = false
             self.onSearch?(q)
         }
         searchWorkItem = work

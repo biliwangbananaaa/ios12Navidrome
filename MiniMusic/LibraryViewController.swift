@@ -21,9 +21,15 @@ final class LibraryViewController: UIViewController {
         }
     }
 
+    var onOpenSettings: (() -> Void)?
+
     private let mode: Mode
     private var collectionView: UICollectionView!
     private let statusLabel = UILabel()
+    private var homeHeaderBar: UIView?
+    private let homeTitleLabel = UILabel()
+    private let homeAvatarButton = ProfileAvatarButton(diameter: 34)
+    private let homeHeaderLine = Theme.makeHairlineView()
 
     private var albums: [Album] = []
     private var albumIDSet = Set<String>()
@@ -36,7 +42,7 @@ final class LibraryViewController: UIViewController {
     private var requestTask: URLSessionDataTask?
 
     private let homeCategories: [(title: String, icon: IconFactory.Kind)] = [
-        ("播放列表", .playlist), ("艺人", .person), ("专辑", .album), ("歌曲", .musicNote)
+        ("艺人", .person), ("专辑", .album), ("歌曲", .musicNote)
     ]
 
     init(mode: Mode) {
@@ -64,11 +70,26 @@ final class LibraryViewController: UIViewController {
         collectionView.keyboardDismissMode = .onDrag
         collectionView.register(ListItemCell.self, forCellWithReuseIdentifier: "list")
         collectionView.register(AlbumGridCell.self, forCellWithReuseIdentifier: "album")
+        collectionView.register(ArtistGridCell.self, forCellWithReuseIdentifier: "artistGrid")
         collectionView.register(SectionHeaderView.self,
                                 forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
                                 withReuseIdentifier: "header")
-        collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(collectionView)
+
+        if case .home = mode {
+            let bar = UIView()
+            bar.backgroundColor = Theme.background
+            bar.isOpaque = true
+            homeTitleLabel.text = "资料库"
+            homeTitleLabel.font = UIFont.boldSystemFont(ofSize: 34)
+            homeTitleLabel.textColor = Theme.primaryText
+            homeAvatarButton.addTarget(self, action: #selector(avatarTapped), for: .touchUpInside)
+            bar.addSubview(homeTitleLabel)
+            bar.addSubview(homeAvatarButton)
+            bar.addSubview(homeHeaderLine)
+            view.addSubview(bar)
+            homeHeaderBar = bar
+        }
 
         let refresh = UIRefreshControl()
         refresh.tintColor = Theme.accent
@@ -93,6 +114,10 @@ final class LibraryViewController: UIViewController {
                                                name: .mmServerConfigChanged, object: nil)
     }
 
+    @objc private func avatarTapped() {
+        onOpenSettings?()
+    }
+
     @objc private func openArtistAllSongs() {
         guard case .artistAlbums(let artist) = mode, let nav = navigationController else { return }
         pushWithInlineTitle(SongListViewController(artist: artist), on: nav)
@@ -105,14 +130,36 @@ final class LibraryViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        if case .home = mode {
+            navigationController?.setNavigationBarHidden(true, animated: animated)
+        }
         if !didInitialLoad {
             reloadData()
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if case .home = mode {
+            navigationController?.setNavigationBarHidden(false, animated: animated)
         }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let w = view.bounds.width, h = view.bounds.height
+        let topSafe = view.safeAreaInsets.top
+        if let bar = homeHeaderBar {
+            let barH = topSafe + 56
+            bar.frame = CGRect(x: 0, y: 0, width: w, height: barH)
+            // 大字“资料库”与右侧 34pt 圆形头像水平同行居中对齐
+            homeTitleLabel.frame = CGRect(x: 16, y: topSafe + 10, width: max(0, w - 80), height: 40)
+            homeAvatarButton.frame = CGRect(x: w - 16 - 34, y: topSafe + 13, width: 34, height: 34)
+            homeHeaderLine.frame = CGRect(x: 0, y: barH - Theme.hairline, width: w, height: Theme.hairline)
+            collectionView.frame = CGRect(x: 0, y: barH, width: w, height: max(0, h - barH))
+        } else {
+            collectionView.frame = view.bounds
+        }
         statusLabel.frame = CGRect(x: 24, y: h * 0.36, width: max(0, w - 48), height: 72)
     }
 
@@ -260,8 +307,19 @@ final class LibraryViewController: UIViewController {
         return width >= 620 ? 4 : (width >= 480 ? 3 : 2)
     }
 
+    private func artistColumnCount(for width: CGFloat) -> Int {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return width >= 620 ? 4 : 3
+        }
+        return width >= 480 ? 4 : 3
+    }
+
     private func isListSection(_ section: Int) -> Bool {
         if case .home = mode { return section == 0 }
+        return false
+    }
+
+    private var isArtistGridMode: Bool {
         if case .artists = mode { return true }
         return false
     }
@@ -279,8 +337,10 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         if isListSection(section) {
-            if case .home = mode { return homeCategories.count }
-            if case .artists = mode { return artistIndexes[section].artists.count }
+            return homeCategories.count
+        }
+        if isArtistGridMode {
+            return artistIndexes[section].artists.count
         }
         return albums.count
     }
@@ -288,12 +348,13 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         if isListSection(indexPath.section) {
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "list", for: indexPath) as! ListItemCell
-            if case .home = mode {
-                let item = homeCategories[indexPath.item]
-                cell.configureCategory(title: item.title, icon: item.icon)
-            } else if case .artists = mode {
-                cell.configureArtist(artistIndexes[indexPath.section].artists[indexPath.item])
-            }
+            let item = homeCategories[indexPath.item]
+            cell.configureCategory(title: item.title, icon: item.icon)
+            return cell
+        }
+        if isArtistGridMode {
+            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "artistGrid", for: indexPath) as! ArtistGridCell
+            cell.configure(artist: artistIndexes[indexPath.section].artists[indexPath.item])
             return cell
         }
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "album", for: indexPath) as! AlbumGridCell
@@ -333,8 +394,12 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
         let w = collectionView.bounds.width
         guard w > 0 else { return CGSize(width: 150, height: 198) }
         if isListSection(indexPath.section) {
-            if case .home = mode { return CGSize(width: w, height: 52) }
-            return CGSize(width: w, height: 56)
+            return CGSize(width: w, height: 52)
+        }
+        if isArtistGridMode {
+            let cols = CGFloat(artistColumnCount(for: w))
+            let itemW = floor((w - 32 - 16 * (cols - 1)) / cols)
+            return CGSize(width: itemW, height: itemW + 46)
         }
         let cols = CGFloat(columnCount(for: w))
         let itemW = floor((w - 32 - 16 * (cols - 1)) / cols)
@@ -370,6 +435,7 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         // 规范 3.2：willDisplay 渲染到末尾前 8 个且 !isLoading && hasMore 时自动请求下一页（40 条）
         guard !isListSection(indexPath.section),
+              !isArtistGridMode,
               indexPath.item >= albums.count - 8,
               !isLoading,
               hasMoreAlbums else { return }
@@ -382,20 +448,19 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
             if case .home = mode {
                 switch indexPath.item {
                 case 0:
-                    pushWithInlineTitle(PlaylistsViewController(), on: nav)
-                case 1:
                     pushWithInlineTitle(LibraryViewController(mode: .artists), on: nav)
-                case 2:
+                case 1:
                     pushWithInlineTitle(LibraryViewController(mode: .albums), on: nav)
                 default:
                     pushWithInlineTitle(SongListViewController(randomSongsTitle: "歌曲"), on: nav)
                 }
                 return
             }
-            if case .artists = mode {
-                let artist = artistIndexes[indexPath.section].artists[indexPath.item]
-                pushWithInlineTitle(LibraryViewController(mode: .artistAlbums(artist)), on: nav)
-            }
+            return
+        }
+        if isArtistGridMode {
+            let artist = artistIndexes[indexPath.section].artists[indexPath.item]
+            pushWithInlineTitle(LibraryViewController(mode: .artistAlbums(artist)), on: nav)
             return
         }
         let album = albums[indexPath.item]
@@ -405,6 +470,88 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
     private func pushWithInlineTitle(_ vc: UIViewController, on nav: UINavigationController) {
         vc.navigationItem.largeTitleDisplayMode = .never
         nav.pushViewController(vc, animated: true)
+    }
+}
+
+// MARK: - 圆形头像艺人网格单元格（后台预渲染正圆位图，零 GPU 离屏裁剪）
+
+final class ArtistGridCell: UICollectionViewCell {
+    private let avatarView = CoverImageView()
+    private let fallbackCircle = UIView()
+    private let fallbackIcon = UIImageView()
+    private let nameLabel = UILabel()
+    private let countLabel = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .white
+        contentView.backgroundColor = .white
+        isOpaque = true
+        contentView.isOpaque = true
+
+        fallbackCircle.backgroundColor = Theme.buttonBackground
+        fallbackIcon.image = IconFactory.image(.person, size: 38)
+        fallbackIcon.tintColor = Theme.accent
+        fallbackIcon.contentMode = .scaleAspectFit
+        fallbackCircle.addSubview(fallbackIcon)
+
+        nameLabel.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        nameLabel.textColor = Theme.primaryText
+        nameLabel.textAlignment = .center
+        nameLabel.backgroundColor = .white
+        nameLabel.isOpaque = true
+        nameLabel.lineBreakMode = .byTruncatingTail
+
+        countLabel.font = UIFont.systemFont(ofSize: 12)
+        countLabel.textColor = Theme.secondaryText
+        countLabel.textAlignment = .center
+        countLabel.backgroundColor = .white
+        countLabel.isOpaque = true
+        countLabel.lineBreakMode = .byTruncatingTail
+
+        contentView.addSubview(fallbackCircle)
+        contentView.addSubview(avatarView)
+        contentView.addSubview(nameLabel)
+        contentView.addSubview(countLabel)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(artist: Artist) {
+        nameLabel.text = artist.name
+        countLabel.text = artist.albumCount.map { "\($0) 张专辑" } ?? "艺人"
+        if let cid = artist.coverArt, !cid.isEmpty {
+            fallbackCircle.isHidden = true
+            avatarView.isHidden = false
+            // 后台硬解 240px 并预裁剪为正圆位图（radius=120），零离屏裁剪开销
+            avatarView.setCover(coverArtID: cid, pixelSize: 240, radius: 120, serverSize: 240)
+        } else {
+            avatarView.cancelLoad()
+            avatarView.isHidden = true
+            fallbackCircle.isHidden = false
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side = bounds.width
+        avatarView.frame = CGRect(x: 0, y: 0, width: side, height: side)
+        fallbackCircle.frame = avatarView.frame
+        fallbackCircle.layer.cornerRadius = side / 2
+        fallbackIcon.frame = CGRect(x: (side - 38) / 2, y: (side - 38) / 2, width: 38, height: 38)
+        nameLabel.frame = CGRect(x: 0, y: side + 6, width: side, height: 19)
+        countLabel.frame = CGRect(x: 0, y: side + 25, width: side, height: 17)
+    }
+
+    override var isHighlighted: Bool {
+        didSet { contentView.alpha = isHighlighted ? 0.65 : 1.0 }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        avatarView.cancelLoad()
+        contentView.alpha = 1.0
     }
 }
 

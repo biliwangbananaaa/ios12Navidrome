@@ -21,6 +21,7 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
     private let sidebarEdgeLine = Theme.makeHairlineView()
     private var currentSidebarSelection: SidebarSelection = .recentlyAdded
     private var appliedCollapsedState: Bool?
+    private var didCheckInitialConfig = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -43,12 +44,23 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         NotificationCenter.default.removeObserver(self)
     }
 
-    // MARK: iPhone：4 个标签 + 紧贴 UITabBar 上方的 58pt 通栏 MiniPlayer
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !didCheckInitialConfig {
+            didCheckInitialConfig = true
+            if !SubsonicAPI.shared.isConfigured {
+                presentSettings()
+            }
+        }
+    }
+
+    // MARK: iPhone：3 个标签（资料库 / 歌单 / 搜索）+ 紧贴 UITabBar 上方的 58pt 通栏 MiniPlayer
 
     private func setupPhone() {
         let libraryVC = LibraryViewController(mode: .home)
         libraryVC.title = "资料库"
-        libraryVC.navigationItem.largeTitleDisplayMode = .always
+        libraryVC.navigationItem.largeTitleDisplayMode = .never
+        libraryVC.onOpenSettings = { [weak self] in self?.presentSettings() }
 
         let playlistsVC = PlaylistsViewController()
         playlistsVC.title = "歌单"
@@ -58,14 +70,9 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         searchVC.title = "搜索"
         searchVC.navigationItem.largeTitleDisplayMode = .always
 
-        let settingsVC = SettingsViewController()
-        settingsVC.title = "设置"
-        settingsVC.navigationItem.largeTitleDisplayMode = .always
-        settingsVC.onSaved = { [weak self] in self?.embeddedTabBarController?.selectedIndex = 0 }
-
-        let tabBarIcons: [IconFactory.Kind] = [.library, .playlist, .search, .settings]
-        let titles = ["资料库", "歌单", "搜索", "设置"]
-        let roots = [libraryVC, playlistsVC, searchVC, settingsVC]
+        let tabBarIcons: [IconFactory.Kind] = [.library, .playlist, .search]
+        let titles = ["资料库", "歌单", "搜索"]
+        let roots: [UIViewController] = [libraryVC, playlistsVC, searchVC]
 
         tabNavControllers = roots.enumerated().map { index, vc in
             let nav = UINavigationController(rootViewController: vc)
@@ -87,9 +94,7 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         tb.shadowImage = UIImage() // 用自绘 0.5pt 细线替代默认阴影，零模糊开销
         tb.tintColor = Theme.accent
         tb.unselectedItemTintColor = Theme.secondaryText
-
-        // 首次启动未配置服务器时直接落在设置页
-        tbc.selectedIndex = SubsonicAPI.shared.isConfigured ? 0 : 3
+        tbc.selectedIndex = 0
 
         addChild(tbc)
         view.addSubview(tbc.view)
@@ -98,6 +103,26 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
 
         view.addSubview(tabBarTopLine)
         view.addSubview(miniPlayer)
+    }
+
+    func presentSettings() {
+        guard presentedViewController == nil else { return }
+        let settingsVC = SettingsViewController()
+        settingsVC.title = "账号与设置"
+        settingsVC.showsDoneButton = true
+        let nav = UINavigationController(rootViewController: settingsVC)
+        Theme.configureNavigationBar(nav.navigationBar)
+        if isPad {
+            nav.modalPresentationStyle = .formSheet
+            nav.preferredContentSize = CGSize(width: 540, height: 640)
+        }
+        settingsVC.onSaved = { [weak self, weak nav] in
+            nav?.dismiss(animated: true, completion: nil)
+            if self?.isPad == false {
+                self?.embeddedTabBarController?.selectedIndex = 0
+            }
+        }
+        present(nav, animated: true, completion: nil)
     }
 
     // MARK: iPad：UISplitViewController（320pt 固定边栏）+ 贯穿全屏的 60pt MiniPlayer
@@ -112,7 +137,7 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         split.preferredPrimaryColumnWidthFraction = 320.0 / 1024.0
         split.presentsWithGesture = true
 
-        let initialSelection: SidebarSelection = SubsonicAPI.shared.isConfigured ? .recentlyAdded : .settings
+        let initialSelection: SidebarSelection = .recentlyAdded
         currentSidebarSelection = initialSelection
         let rootVC = makeDetailRoot(for: initialSelection)
 
@@ -130,7 +155,11 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         self.detailNav = detailNav
 
         sb.onSelect = { [weak self] sel in
-            self?.handleSidebarSelection(sel)
+            if sel == .settings {
+                self?.presentSettings()
+            } else {
+                self?.handleSidebarSelection(sel)
+            }
         }
         sb.onSearch = { [weak self] query in
             self?.handleSidebarSearch(query)
@@ -356,7 +385,7 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
         if style == .pad {
             addSubview(artistLabel)
             addSubview(prevButton)
-            prevButton.setImage(IconFactory.image(.prev, size: 28), for: .normal)
+            prevButton.setImage(IconFactory.image(.prevDouble, size: 26), for: .normal)
             prevButton.tintColor = .black
             prevButton.addTarget(self, action: #selector(prevTapped), for: .touchUpInside)
             artistLabel.font = UIFont.systemFont(ofSize: 13)
@@ -374,7 +403,7 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
         playButton.tintColor = .black // 规范：纯黑播放控制图标
         nextButton.tintColor = .black
         playButton.setImage(IconFactory.image(.play, size: 28), for: .normal)
-        nextButton.setImage(IconFactory.image(.next, size: 26), for: .normal)
+        nextButton.setImage(IconFactory.image(.nextDouble, size: 26), for: .normal)
         playButton.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
         nextButton.addTarget(self, action: #selector(nextTapped), for: .touchUpInside)
 
@@ -470,14 +499,17 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-// MARK: - 设置页（服务器配置、ping 连通测试、流音质切换、缓存清理）
+// MARK: - 账号与设置页（自定义名字与头像、服务器配置、ping 连通测试、流音质切换、缓存清理）
 
-final class SettingsViewController: UITableViewController, UITextFieldDelegate {
+final class SettingsViewController: UITableViewController, UITextFieldDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     var onSaved: (() -> Void)?
+    var showsDoneButton: Bool = false
 
+    private let profileNameField = UITextField()
     private let serverField = UITextField()
     private let userField = UITextField()
     private let passField = UITextField()
+    private let avatarPreview = ProfileAvatarButton(diameter: 56)
 
     private var isTesting = false
     private var statusText = SubsonicAPI.shared.isConfigured ? "已配置服务器（可点击测试验证）" : "尚未配置服务器"
@@ -485,7 +517,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
 
     init() {
         super.init(style: .grouped)
-        title = "设置"
+        title = "账号与设置"
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -504,6 +536,25 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
         if let bar = navigationController?.navigationBar {
             Theme.configureNavigationBar(bar)
         }
+        if showsDoneButton {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(title: "完成", style: .done,
+                                                                target: self, action: #selector(doneTapped))
+        }
+
+        profileNameField.text = UserProfileStore.shared.displayName
+        profileNameField.placeholder = "自定义名字"
+        profileNameField.font = UIFont.systemFont(ofSize: 16, weight: .medium)
+        profileNameField.textColor = Theme.primaryText
+        profileNameField.backgroundColor = Theme.buttonBackground
+        profileNameField.layer.cornerRadius = 8
+        profileNameField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
+        profileNameField.leftViewMode = .always
+        profileNameField.returnKeyType = .done
+        profileNameField.delegate = self
+        profileNameField.tag = 0
+        profileNameField.addTarget(self, action: #selector(profileNameChanged), for: .editingChanged)
+
+        avatarPreview.addTarget(self, action: #selector(pickAvatarPhoto), for: .touchUpInside)
 
         serverField.text = SubsonicAPI.shared.serverURL
         userField.text = SubsonicAPI.shared.username
@@ -512,6 +563,43 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
         configureField(serverField, tag: 1, placeholder: "http://192.168.1.100:4533", secure: false)
         configureField(userField, tag: 2, placeholder: "用户名", secure: false)
         configureField(passField, tag: 3, placeholder: "密码", secure: true)
+    }
+
+    @objc private func doneTapped() {
+        view.endEditing(true)
+        dismiss(animated: true, completion: nil)
+    }
+
+    @objc private func profileNameChanged() {
+        UserProfileStore.shared.displayName = profileNameField.text ?? ""
+    }
+
+    @objc private func swatchTapped(_ sender: UIButton) {
+        UserProfileStore.shared.clearAvatarImage()
+        UserProfileStore.shared.colorIndex = sender.tag
+        tableView.reloadRows(at: [IndexPath(row: 0, section: 0)], with: .none)
+    }
+
+    @objc private func pickAvatarPhoto() {
+        guard UIImagePickerController.isSourceTypeAvailable(.photoLibrary) else { return }
+        let picker = UIImagePickerController()
+        picker.sourceType = .photoLibrary
+        picker.allowsEditing = true
+        picker.delegate = self
+        present(picker, animated: true, completion: nil)
+    }
+
+    func imagePickerController(_ picker: UIImagePickerController,
+                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        picker.dismiss(animated: true, completion: nil)
+        if let img = (info[.editedImage] ?? info[.originalImage]) as? UIImage {
+            UserProfileStore.shared.saveAvatarImage(img)
+            avatarPreview.refresh()
+        }
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true, completion: nil)
     }
 
     private func configureField(_ field: UITextField, tag: Int, placeholder: String, secure: Bool) {
@@ -541,31 +629,81 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
         return cell
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { return 4 }
+    private func makeProfileCell() -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.selectionStyle = .none
+        let w = max(320, tableView.bounds.width)
+
+        avatarPreview.frame = CGRect(x: 16, y: 14, width: 56, height: 56)
+        cell.contentView.addSubview(avatarPreview)
+
+        let hint = UILabel(frame: CGRect(x: 86, y: 12, width: w - 102, height: 16))
+        hint.text = "自定义名字"
+        hint.font = UIFont.systemFont(ofSize: 12)
+        hint.textColor = Theme.secondaryText
+        cell.contentView.addSubview(hint)
+
+        profileNameField.frame = CGRect(x: 86, y: 32, width: w - 102, height: 36)
+        profileNameField.autoresizingMask = [.flexibleWidth]
+        cell.contentView.addSubview(profileNameField)
+
+        // 预设 5 种圆形头像底色 + 右侧「选本地照片」按钮
+        let colors = UserProfileStore.presetColors
+        let selectedIdx = UserProfileStore.shared.colorIndex
+        let hasPhoto = UserProfileStore.shared.avatarImage() != nil
+        for (i, c) in colors.enumerated() {
+            let btn = UIButton(type: .custom)
+            btn.tag = i
+            btn.frame = CGRect(x: 16 + CGFloat(i) * 34, y: 84, width: 26, height: 26)
+            btn.backgroundColor = c
+            btn.layer.cornerRadius = 13
+            if !hasPhoto && i == selectedIdx {
+                btn.layer.borderWidth = 2.5
+                btn.layer.borderColor = Theme.primaryText.cgColor
+            }
+            btn.addTarget(self, action: #selector(swatchTapped(_:)), for: .touchUpInside)
+            cell.contentView.addSubview(btn)
+        }
+
+        let photoBtn = UIButton(type: .system)
+        photoBtn.setTitle("选择照片", for: .normal)
+        photoBtn.setTitleColor(Theme.accent, for: .normal)
+        photoBtn.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        photoBtn.frame = CGRect(x: w - 96, y: 80, width: 80, height: 34)
+        photoBtn.autoresizingMask = [.flexibleLeftMargin]
+        photoBtn.addTarget(self, action: #selector(pickAvatarPhoto), for: .touchUpInside)
+        cell.contentView.addSubview(photoBtn)
+
+        return cell
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { return 5 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
-        case 0: return 3
-        case 1: return 2
-        case 2: return AudioQuality.allCases.count
+        case 0: return 1
+        case 1: return 3
+        case 2: return 2
+        case 3: return AudioQuality.allCases.count
         default: return 1
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch section {
-        case 0: return "服务器"
-        case 2: return "流媒体音质"
-        case 3: return "存储"
+        case 0: return "个人资料（显示在资料库右上角）"
+        case 1: return "Navidrome 服务器"
+        case 3: return "流媒体音质"
+        case 4: return "存储"
         default: return nil
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
-        case 0: return "支持局域网 http:// 与公网 https://，可直接填 IP:端口，自动补全 http://。"
-        case 2: return "音质切换将在下一次播放歌曲时生效，由 Navidrome 服务端实时转码。"
-        case 3: return "内存图片缓存上限 8MB / 100 张；磁盘缩略图缓存超过 50MB 时自动清理至 30MB 以下。"
+        case 1: return "支持局域网 http:// 与公网 https://，可直接填 IP:端口，自动补全 http://。"
+        case 3: return "音质切换将在下一次播放歌曲时生效，由 Navidrome 服务端实时转码。"
+        case 4: return "内存图片缓存上限 8MB / 100 张；磁盘缩略图缓存超过 50MB 时自动清理至 30MB 以下。"
         default: return nil
         }
     }
@@ -574,12 +712,14 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
         let cell: UITableViewCell
         switch (indexPath.section, indexPath.row) {
         case (0, 0):
-            return inputCell(serverField, label: "服务器")
-        case (0, 1):
-            return inputCell(userField, label: "用户名")
-        case (0, 2):
-            return inputCell(passField, label: "密码")
+            return makeProfileCell()
         case (1, 0):
+            return inputCell(serverField, label: "服务器")
+        case (1, 1):
+            return inputCell(userField, label: "用户名")
+        case (1, 2):
+            return inputCell(passField, label: "密码")
+        case (2, 0):
             cell = UITableViewCell(style: .default, reuseIdentifier: nil)
             cell.textLabel?.text = isTesting ? "正在验证连接..." : "测试并保存连接"
             cell.textLabel?.textColor = isTesting ? Theme.secondaryText : Theme.accent
@@ -592,7 +732,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
             } else {
                 cell.accessoryView = nil
             }
-        case (1, 1):
+        case (2, 1):
             cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
             cell.textLabel?.text = "连接状态"
             cell.textLabel?.font = UIFont.systemFont(ofSize: 15)
@@ -604,7 +744,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
             cell.selectionStyle = .none
             cell.accessoryView = nil
             cell.textLabel?.setContentCompressionResistancePriority(.required, for: .horizontal)
-        case (2, _):
+        case (3, _):
             let q = AudioQuality.allCases[indexPath.row]
             cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
             cell.textLabel?.text = q.title
@@ -624,25 +764,26 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
     }
 
     override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        if indexPath.section == 2 { return 56 }
-        if indexPath.section == 1 && indexPath.row == 1 { return 64 }
+        if indexPath.section == 0 { return 124 }
+        if indexPath.section == 3 { return 56 }
+        if indexPath.section == 2 && indexPath.row == 1 { return 64 }
         return 50
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch indexPath.section {
-        case 1 where indexPath.row == 0:
+        case 2 where indexPath.row == 0:
             runConnectionTest()
-        case 2:
-            SubsonicAPI.shared.setQuality(AudioQuality.allCases[indexPath.row])
-            tableView.reloadSections(IndexSet(integer: 2), with: .fade)
         case 3:
+            SubsonicAPI.shared.setQuality(AudioQuality.allCases[indexPath.row])
+            tableView.reloadSections(IndexSet(integer: 3), with: .fade)
+        case 4:
             ImageDownsampler.shared.clearAllCaches()
             SubsonicAPI.shared.session.configuration.urlCache?.removeAllCachedResponses()
             statusText = "缓存已清理"
             statusColor = Theme.secondaryText
-            tableView.reloadRows(at: [IndexPath(row: 1, section: 1)], with: .none)
+            tableView.reloadRows(at: [IndexPath(row: 1, section: 2)], with: .none)
         default:
             break
         }
@@ -654,7 +795,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
         isTesting = true
         statusText = "正在发送 /rest/ping 请求..."
         statusColor = Theme.secondaryText
-        tableView.reloadRows(at: [IndexPath(row: 0, section: 1), IndexPath(row: 1, section: 1)], with: .none)
+        tableView.reloadRows(at: [IndexPath(row: 0, section: 2), IndexPath(row: 1, section: 2)], with: .none)
 
         SubsonicAPI.shared.testAndSave(server: serverField.text ?? "",
                                        username: userField.text ?? "",
@@ -665,20 +806,22 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
             case .success(let version):
                 self.statusText = "连接成功 · 协议 v\(version)"
                 self.statusColor = UIColor(red: 0.18, green: 0.72, blue: 0.30, alpha: 1.0)
-                self.tableView.reloadRows(at: [IndexPath(row: 0, section: 1), IndexPath(row: 1, section: 1)], with: .none)
+                self.tableView.reloadRows(at: [IndexPath(row: 0, section: 2), IndexPath(row: 1, section: 2)], with: .none)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
                     self?.onSaved?()
                 }
             case .failure(let error):
                 self.statusText = error.localizedDescription
                 self.statusColor = Theme.accent
-                self.tableView.reloadRows(at: [IndexPath(row: 0, section: 1), IndexPath(row: 1, section: 1)], with: .none)
+                self.tableView.reloadRows(at: [IndexPath(row: 0, section: 2), IndexPath(row: 1, section: 2)], with: .none)
             }
         }
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        if textField.tag == 1 {
+        if textField.tag == 0 {
+            textField.resignFirstResponder()
+        } else if textField.tag == 1 {
             userField.becomeFirstResponder()
         } else if textField.tag == 2 {
             passField.becomeFirstResponder()

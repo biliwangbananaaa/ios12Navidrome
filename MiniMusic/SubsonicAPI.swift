@@ -7,6 +7,7 @@ extension Notification.Name {
     static let mmPlaybackChanged = Notification.Name("MiniMusic.PlaybackChanged")
     static let mmProgressTick = Notification.Name("MiniMusic.ProgressTick")
     static let mmServerConfigChanged = Notification.Name("MiniMusic.ServerConfigChanged")
+    static let mmProfileChanged = Notification.Name("MiniMusic.ProfileChanged")
 }
 
 /// 秒数格式化（支持 1 小时以上音频）
@@ -165,6 +166,18 @@ struct SearchResult {
     var artists: [Artist] = []
     var albums: [Album] = []
     var songs: [Song] = []
+}
+
+// MARK: - 动态歌词模型（OpenSubsonic /rest/getLyricsBySongId + LRC 降级）
+
+struct LyricLine: Equatable {
+    let time: TimeInterval?
+    let text: String
+}
+
+struct LyricsData {
+    let lines: [LyricLine]
+    let isSynced: Bool
 }
 
 extension SearchResult: Decodable {
@@ -355,6 +368,56 @@ private struct SearchBody: Decodable {
     init(from decoder: Decoder) throws {
         let root = try decoder.container(keyedBy: RootKeys.self)
         search = (try? root.decodeIfPresent(SearchResult.self, forKey: .searchResult3)) ?? SearchResult()
+    }
+}
+
+private struct StructuredLyricLineDTO: Decodable {
+    let start: Int?
+    let value: String?
+    enum CodingKeys: String, CodingKey { case start, value }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        start = c.flexInt(.start)
+        value = c.flexString(.value)
+    }
+}
+
+private struct StructuredLyricsDTO: Decodable {
+    let synced: Bool
+    let lines: [StructuredLyricLineDTO]
+    enum CodingKeys: String, CodingKey { case synced, line }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        synced = (try? c.decodeIfPresent(Bool.self, forKey: .synced)) ?? false
+        lines = (try? c.decodeIfPresent([StructuredLyricLineDTO].self, forKey: .line)) ?? []
+    }
+}
+
+private struct LyricsBySongIDBody: Decodable {
+    let structured: [StructuredLyricsDTO]
+    enum RootKeys: String, CodingKey { case lyricsList }
+    enum ListKeys: String, CodingKey { case structuredLyrics }
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: RootKeys.self)
+        if let sub = try? root.nestedContainer(keyedBy: ListKeys.self, forKey: .lyricsList) {
+            structured = (try? sub.decodeIfPresent([StructuredLyricsDTO].self, forKey: .structuredLyrics)) ?? []
+        } else {
+            structured = []
+        }
+    }
+}
+
+private struct PlainLyricsBody: Decodable {
+    let text: String?
+    enum RootKeys: String, CodingKey { case lyrics }
+    enum LyricsKeys: String, CodingKey { case value }
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: RootKeys.self)
+        if let sub = try? root.nestedContainer(keyedBy: LyricsKeys.self, forKey: .lyrics) {
+            text = sub.flexString(.value)
+        } else {
+            text = nil
+        }
     }
 }
 
@@ -705,5 +768,108 @@ final class SubsonicAPI {
     func coverArtURL(id: String?, size: Int) -> URL? {
         guard let id = id, !id.isEmpty else { return nil }
         return makeURL(path: "/rest/getCoverArt", params: ["id": id, "size": String(size)], includeFormat: false)
+    }
+
+    // MARK: 动态歌词（OpenSubsonic getLyricsBySongId -> 回退 getLyrics LRC 解析）
+
+    func getLyrics(song: Song, completion: @escaping (Result<LyricsData, Error>) -> Void) -> URLSessionDataTask? {
+        return perform("/rest/getLyricsBySongId", params: ["id": song.id], body: LyricsBySongIDBody.self) { [weak self] result in
+            if case .success(let body) = result {
+                // 优先取带时间轴的 synced 歌词
+                let chosen = body.structured.first(where: { $0.synced && !$0.lines.isEmpty }) ?? body.structured.first
+                if let chosen = chosen, !chosen.lines.isEmpty {
+                    let parsed = chosen.lines.compactMap { dto -> LyricLine? in
+                        let txt = (dto.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !txt.isEmpty else { return nil }
+                        let t: TimeInterval? = dto.start.map { TimeInterval($0) / 1000.0 }
+                        return LyricLine(time: t, text: txt)
+                    }
+                    if !parsed.isEmpty {
+                        let hasTimes = chosen.synced && parsed.contains(where: { $0.time != nil })
+                        completion(.success(LyricsData(lines: parsed, isSynced: hasTimes)))
+                        return
+                    }
+                }
+            }
+            // 回退旧版 /rest/getLyrics
+            guard let self = self else { return }
+            var p: [String: String] = ["title": song.title]
+            if let ar = song.artist, !ar.isEmpty { p["artist"] = ar }
+            _ = self.perform("/rest/getLyrics", params: p, body: PlainLyricsBody.self) { fallback in
+                switch fallback {
+                case .success(let body):
+                    let raw = body.text ?? ""
+                    completion(.success(SubsonicAPI.parseLRC(raw)))
+                case .failure(let err):
+                    completion(.failure(err))
+                }
+            }
+        }
+    }
+
+    /// 轻量级 LRC 解析器（无重型正则，兼容 [mm:ss.xx] 与纯文本歌词）
+    static func parseLRC(_ raw: String) -> LyricsData {
+        let rawLines = raw.components(separatedBy: .newlines)
+        var timed: [LyricLine] = []
+        var plain: [LyricLine] = []
+
+        for line in rawLines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            var cursor = trimmed.startIndex
+            var timestamps: [TimeInterval] = []
+            while cursor < trimmed.endIndex, trimmed[cursor] == "[",
+                  let close = trimmed[cursor...].firstIndex(of: "]") {
+                let tag = String(trimmed[trimmed.index(after: cursor)..<close])
+                if let sec = parseLRCTimeTag(tag) {
+                    timestamps.append(sec)
+                }
+                cursor = trimmed.index(after: close)
+            }
+            let text = String(trimmed[cursor...]).trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { continue }
+            if timestamps.isEmpty {
+                plain.append(LyricLine(time: nil, text: text))
+            } else {
+                for t in timestamps {
+                    timed.append(LyricLine(time: t, text: text))
+                }
+            }
+        }
+        if !timed.isEmpty {
+            timed.sort { ($0.time ?? 0) < ($1.time ?? 0) }
+            return LyricsData(lines: timed, isSynced: true)
+        }
+        return LyricsData(lines: plain, isSynced: false)
+    }
+
+    private static func parseLRCTimeTag(_ tag: String) -> TimeInterval? {
+        let parts = tag.split(separator: ":")
+        guard parts.count == 2, let m = Double(parts[0]), let s = Double(parts[1]) else { return nil }
+        return m * 60.0 + s
+    }
+
+    // MARK: 喜欢 / 取消喜欢 & 添加到歌单
+
+    func star(songID: String, starred: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
+        let path = starred ? "/rest/star" : "/rest/unstar"
+        _ = perform(path, params: ["id": songID], body: EmptyBody.self, cachePolicy: .reloadIgnoringLocalCacheData) { result in
+            switch result {
+            case .success: completion(.success(()))
+            case .failure(let e): completion(.failure(e))
+            }
+        }
+    }
+
+    func addSongToPlaylist(playlistID: String, songID: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        _ = perform("/rest/updatePlaylist",
+                    params: ["playlistId": playlistID, "songIdToAdd": songID],
+                    body: EmptyBody.self,
+                    cachePolicy: .reloadIgnoringLocalCacheData) { result in
+            switch result {
+            case .success: completion(.success(()))
+            case .failure(let e): completion(.failure(e))
+            }
+        }
     }
 }

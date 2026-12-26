@@ -14,11 +14,17 @@ final class AudioEngine: NSObject {
         case one = 2
     }
 
+    enum ProgressFrequency: TimeInterval {
+        case normal = 1.0  // 仅 MiniPlayer
+        case sheet = 0.5   // 播放卡片封面页
+        case lyrics = 0.2  // 动态歌词页（每秒 5 次低频精准同步）
+    }
+
     private let player = AVPlayer()
     private var timeControlObservation: NSKeyValueObservation?
     private var periodicObserver: Any?
     private var progressObserverInterval: TimeInterval?
-    private var isHighFrequencyProgress: Bool = false
+    private var progressFrequency: ProgressFrequency = .normal
     private var isSessionActive: Bool = false
     private var lastNowPlayingFingerprint: (songID: String, isPlaying: Bool, hasArtwork: Bool, elapsedBucket: Int)?
 
@@ -80,11 +86,15 @@ final class AudioEngine: NSObject {
         isSessionActive = true
     }
 
-    /// 供 PlayerSheetController 控制进度条刷新频率（展示时 0.5s，仅 MiniPlayer 时 1.0s）
-    func setHighFrequencyProgress(_ enabled: Bool) {
-        guard isHighFrequencyProgress != enabled else { return }
-        isHighFrequencyProgress = enabled
+    /// 供 PlayerSheetController 控制进度条与歌词同步频率（normal=1.0s / sheet=0.5s / lyrics=0.2s）
+    func setProgressFrequency(_ frequency: ProgressFrequency) {
+        guard progressFrequency != frequency else { return }
+        progressFrequency = frequency
         updateProgressObserver()
+    }
+
+    func setHighFrequencyProgress(_ enabled: Bool) {
+        setProgressFrequency(enabled ? .sheet : .normal)
     }
 
     private func updateProgressObserver() {
@@ -92,7 +102,7 @@ final class AudioEngine: NSObject {
             removeProgressObserver()
             return
         }
-        let interval: TimeInterval = isHighFrequencyProgress ? 0.5 : 1.0
+        let interval = progressFrequency.rawValue
         if periodicObserver != nil, progressObserverInterval == interval {
             return
         }
@@ -146,13 +156,48 @@ final class AudioEngine: NSObject {
         startCurrentItem()
     }
 
-    /// 插播到当前曲目之后（列表左滑“下一首播放”）
+    /// 插播到当前曲目之后（待播清单最上面 / 列表左滑“下一首播放”）
     func playNextInQueue(_ song: Song) {
         guard !queue.isEmpty, currentIndex >= 0 else {
             play(songs: [song], startIndex: 0, shuffle: false)
             return
         }
         queue.insert(song, at: min(currentIndex + 1, queue.count))
+        NotificationCenter.default.post(name: .mmPlaybackChanged, object: nil)
+    }
+
+    /// 待播清单（当前曲目之后的队列）
+    var upNextSongs: [Song] {
+        let start = currentIndex + 1
+        guard start >= 0 && start < queue.count else { return [] }
+        return Array(queue[start...])
+    }
+
+    /// 点击待播清单中的第 offset 首：立即转为当前播放歌曲并开始播放
+    func playUpNextItem(at offset: Int) {
+        let targetIdx = currentIndex + 1 + offset
+        guard targetIdx >= 0 && targetIdx < queue.count else { return }
+        currentIndex = targetIdx
+        activateSession()
+        startCurrentItem()
+    }
+
+    /// 待播清单内长按拖拽调序
+    func moveUpNextItem(from sourceOffset: Int, to destinationOffset: Int) {
+        let base = currentIndex + 1
+        let src = base + sourceOffset
+        let dst = base + destinationOffset
+        guard src >= base && src < queue.count && dst >= base && dst < queue.count && src != dst else { return }
+        let moved = queue.remove(at: src)
+        queue.insert(moved, at: dst)
+        NotificationCenter.default.post(name: .mmPlaybackChanged, object: nil)
+    }
+
+    /// 待播清单左滑删除
+    func removeUpNextItem(at offset: Int) {
+        let target = currentIndex + 1 + offset
+        guard target > currentIndex && target < queue.count else { return }
+        queue.remove(at: target)
         NotificationCenter.default.post(name: .mmPlaybackChanged, object: nil)
     }
 

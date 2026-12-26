@@ -370,7 +370,8 @@ final class ImageDownsampler {
         }
         ctx.interpolationQuality = .high
         let rect = CGRect(x: 0, y: 0, width: w, height: h)
-        let r = radius * scaleFactor
+        let maxR = min(CGFloat(w), CGFloat(h)) / 2.0
+        let r = min(radius * scaleFactor, maxR)
         ctx.addPath(CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil))
         ctx.clip()
         ctx.draw(cg, in: rect)
