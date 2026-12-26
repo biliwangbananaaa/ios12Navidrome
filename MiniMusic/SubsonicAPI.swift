@@ -421,6 +421,20 @@ private struct PlainLyricsBody: Decodable {
     }
 }
 
+private struct Starred2Body: Decodable {
+    let songs: [Song]
+    enum RootKeys: String, CodingKey { case starred2 }
+    enum StarredKeys: String, CodingKey { case song }
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: RootKeys.self)
+        if let sub = try? root.nestedContainer(keyedBy: StarredKeys.self, forKey: .starred2) {
+            songs = (try? sub.decodeIfPresent([Song].self, forKey: .song)) ?? []
+        } else {
+            songs = []
+        }
+    }
+}
+
 // MARK: - API 错误类型
 
 enum SubsonicError: LocalizedError {
@@ -849,7 +863,17 @@ final class SubsonicAPI {
         return m * 60.0 + s
     }
 
-    // MARK: 喜欢 / 取消喜欢 & 添加到歌单
+    // MARK: 我喜欢（红心收藏）& 添加到歌单
+
+    func getStarredSongs(completion: @escaping (Result<[Song], Error>) -> Void) -> URLSessionDataTask? {
+        return perform("/rest/getStarred2", body: Starred2Body.self,
+                       cachePolicy: .reloadIgnoringLocalCacheData) { result in
+            switch result {
+            case .success(let p): completion(.success(p.songs))
+            case .failure(let e): completion(.failure(e))
+            }
+        }
+    }
 
     func star(songID: String, starred: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
         let path = starred ? "/rest/star" : "/rest/unstar"

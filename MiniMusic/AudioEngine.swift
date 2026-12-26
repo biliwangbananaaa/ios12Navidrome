@@ -31,8 +31,20 @@ final class AudioEngine: NSObject {
     private(set) var queue: [Song] = []
     private(set) var currentIndex: Int = -1
     private(set) var isPlaying: Bool = false
+    private(set) var isBuffering: Bool = false
     private(set) var isShuffle: Bool = false
     private(set) var repeatMode: RepeatMode = .off
+
+    private var pendingResumeTime: TimeInterval = 0
+    private let sessionStoreKey = "mm_last_session"
+
+    private struct SavedSession: Codable {
+        let songs: [Song]
+        let currentIndex: Int
+        let currentTime: TimeInterval
+        let isShuffle: Bool
+        let repeatRaw: Int
+    }
 
     private var nowPlayingArtwork: MPMediaItemArtwork?
     private var artworkSongID: String?
@@ -43,6 +55,9 @@ final class AudioEngine: NSObject {
     }
 
     var currentTime: TimeInterval {
+        if player.currentItem == nil, pendingResumeTime > 0 {
+            return pendingResumeTime
+        }
         let t = player.currentTime().seconds
         return t.isFinite ? max(0, t) : 0
     }
@@ -66,19 +81,64 @@ final class AudioEngine: NSObject {
                        name: AVAudioSession.interruptionNotification, object: nil)
         nc.addObserver(self, selector: #selector(routeChanged(_:)),
                        name: AVAudioSession.routeChangeNotification, object: nil)
+        nc.addObserver(self, selector: #selector(appDidEnterBackground),
+                       name: UIApplication.didEnterBackgroundNotification, object: nil)
 
-        // KVO 监听播放状态，精准同步 MiniPlayer / 锁屏播放键
+        // KVO 监听播放与缓冲状态，精准同步 MiniPlayer / 锁屏播放键 / 弱网缓冲指示器
         timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
             guard let self = self else { return }
             let playing = (p.currentItem != nil) && (p.timeControlStatus != .paused)
-            if self.isPlaying != playing {
+            let buffering = (p.currentItem != nil) && (p.timeControlStatus == .waitingToPlayAtSpecifiedRate)
+            if self.isPlaying != playing || self.isBuffering != buffering {
                 self.isPlaying = playing
+                self.isBuffering = buffering
                 self.syncNowPlayingInfo()
                 NotificationCenter.default.post(name: .mmPlaybackChanged, object: nil)
             }
         }
 
+        restoreSessionIfNeeded()
         setupRemoteCommands()
+    }
+
+    // MARK: 断点续播（冷启动恢复上次队列与秒数，不自动播放）
+
+    @objc private func appDidEnterBackground() {
+        saveSessionState()
+    }
+
+    func saveSessionState() {
+        guard !queue.isEmpty, currentIndex >= 0, currentIndex < queue.count else { return }
+        // 仅保存当前曲目前后最多 100 首，保证序列化体积极小（< 15KB）
+        let windowStart = max(0, currentIndex - 10)
+        let windowEnd = min(queue.count, windowStart + 100)
+        let slice = Array(queue[windowStart..<windowEnd])
+        let adjustedIndex = currentIndex - windowStart
+        let saved = SavedSession(
+            songs: slice,
+            currentIndex: adjustedIndex,
+            currentTime: currentTime,
+            isShuffle: isShuffle,
+            repeatRaw: repeatMode.rawValue
+        )
+        if let data = try? JSONEncoder().encode(saved) {
+            UserDefaults.standard.set(data, forKey: sessionStoreKey)
+        }
+    }
+
+    private func restoreSessionIfNeeded() {
+        guard queue.isEmpty,
+              let data = UserDefaults.standard.data(forKey: sessionStoreKey),
+              let saved = try? JSONDecoder().decode(SavedSession.self, from: data),
+              !saved.songs.isEmpty,
+              saved.currentIndex >= 0 && saved.currentIndex < saved.songs.count else { return }
+        queue = saved.songs
+        currentIndex = saved.currentIndex
+        isShuffle = saved.isShuffle
+        repeatMode = RepeatMode(rawValue: saved.repeatRaw) ?? .off
+        pendingResumeTime = max(0, saved.currentTime)
+        isPlaying = false
+        isBuffering = false
     }
 
     /// AppDelegate 首次激活 AVAudioSession 成功后同步状态，避免首播重复 IPC
@@ -201,19 +261,25 @@ final class AudioEngine: NSObject {
         NotificationCenter.default.post(name: .mmPlaybackChanged, object: nil)
     }
 
-    private func startCurrentItem() {
+    private func startCurrentItem(resumeAt: TimeInterval = 0) {
         // 规范 3.3：仅在切歌瞬间动态拼接 /rest/stream 并创建单个 AVPlayerItem
         guard let song = currentSong, let url = SubsonicAPI.shared.streamURL(songID: song.id) else { return }
+        pendingResumeTime = 0
         let item = AVPlayerItem(url: url)
         // 规范 2.5：仅预缓冲 15 秒音频，杜绝 Wi-Fi 下整首无损撑爆 1GB 内存
         item.preferredForwardBufferDuration = 15
         player.replaceCurrentItem(with: item)
+        if resumeAt > 1.0 {
+            player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
+        }
         player.play()
         isPlaying = true
+        isBuffering = true
         nowPlayingArtwork = nil
         artworkSongID = nil
         loadArtwork(for: song)
         syncNowPlayingInfo()
+        saveSessionState()
         NotificationCenter.default.post(name: .mmPlaybackChanged, object: nil)
     }
 
@@ -222,7 +288,7 @@ final class AudioEngine: NSObject {
             guard !queue.isEmpty else { return }
             if currentIndex < 0 { currentIndex = 0 }
             activateSession()
-            startCurrentItem()
+            startCurrentItem(resumeAt: pendingResumeTime)
             return
         }
         if player.timeControlStatus == .paused {

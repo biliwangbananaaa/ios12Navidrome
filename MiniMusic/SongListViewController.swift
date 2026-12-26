@@ -8,6 +8,7 @@ final class SongListViewController: UIViewController, UITableViewDataSource, UIT
         case playlist(Playlist)
         case artistSongs(Artist)
         case randomSongs
+        case starredSongs
     }
 
     private let source: Source
@@ -72,6 +73,18 @@ final class SongListViewController: UIViewController, UITableViewDataSource, UIT
         showsRowCovers = true
         super.init(nibName: nil, bundle: nil)
         title = randomSongsTitle
+        navigationItem.largeTitleDisplayMode = .never
+    }
+
+    /// 我喜欢（红心收藏列表：/rest/getStarred2）
+    init(starredTitle: String = "我喜欢") {
+        source = .starredSongs
+        headerTitle = starredTitle
+        headerSubtitle = "红心收藏曲目 · 与 Navidrome 云端同步"
+        headerCoverID = nil
+        showsRowCovers = true
+        super.init(nibName: nil, bundle: nil)
+        title = starredTitle
         navigationItem.largeTitleDisplayMode = .never
     }
 
@@ -223,6 +236,12 @@ final class SongListViewController: UIViewController, UITableViewDataSource, UIT
                 guard let self = self else { return }
                 self.finishLoading(result)
             }
+        case .starredSongs:
+            startLoadingIfNeeded()
+            requestTask = SubsonicAPI.shared.getStarredSongs { [weak self] result in
+                guard let self = self else { return }
+                self.finishLoading(result)
+            }
         }
     }
 
@@ -319,6 +338,7 @@ final class SongCell: UITableViewCell {
     private(set) var representedSongId: String?
     private let coverView = CoverImageView()
     private let numberLabel = UILabel()
+    private let waveView = SoundWaveIndicatorView()
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
     private let durationLabel = UILabel()
@@ -341,7 +361,7 @@ final class SongCell: UITableViewCell {
         artistLabel.font = UIFont.systemFont(ofSize: 12)
         artistLabel.textColor = Theme.secondaryText
         artistLabel.lineBreakMode = .byTruncatingTail
-        durationLabel.font = UIFont.systemFont(ofSize: 12)
+        durationLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         durationLabel.textColor = Theme.secondaryText
         durationLabel.textAlignment = .right
         for label in [titleLabel, artistLabel, durationLabel] {
@@ -349,8 +369,11 @@ final class SongCell: UITableViewCell {
             label.isOpaque = true
         }
 
+        waveView.isHidden = true
+
         contentView.addSubview(coverView)
         contentView.addSubview(numberLabel)
+        contentView.addSubview(waveView)
         contentView.addSubview(titleLabel)
         contentView.addSubview(artistLabel)
         contentView.addSubview(durationLabel)
@@ -383,9 +406,19 @@ final class SongCell: UITableViewCell {
         setNeedsLayout()
     }
 
-    func updatePlayingHighlight(_ playing: Bool) {
-        titleLabel.textColor = playing ? Theme.accent : Theme.primaryText
-        numberLabel.textColor = playing ? Theme.accent : Theme.secondaryText
+    func updatePlayingHighlight(_ isCurrent: Bool) {
+        titleLabel.textColor = isCurrent ? Theme.accent : Theme.primaryText
+        numberLabel.textColor = isCurrent ? Theme.accent : Theme.secondaryText
+        waveView.isHidden = !isCurrent
+        if isCurrent {
+            waveView.setAnimating(AudioEngine.shared.isPlaying)
+        } else {
+            waveView.setAnimating(false)
+        }
+        if !showsCover {
+            numberLabel.isHidden = isCurrent
+        }
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
@@ -398,7 +431,17 @@ final class SongCell: UITableViewCell {
         let hasDuration = !(durationLabel.text?.isEmpty ?? true)
         let durationX = w - 16 - 50
         durationLabel.frame = CGRect(x: durationX, y: (h - 20) / 2, width: 50, height: 20)
-        let textW = max(0, (hasDuration ? durationX - 8 : w - 16) - textX)
+
+        let waveReserved: CGFloat = (!waveView.isHidden && showsCover) ? 24 : 0
+        if showsCover {
+            let waveRight = hasDuration ? durationX - 6 : w - 16
+            waveView.frame = CGRect(x: waveRight - 16, y: (h - 14) / 2, width: 16, height: 14)
+        } else {
+            waveView.frame = CGRect(x: 16 + (44 - 16) / 2, y: (h - 14) / 2, width: 16, height: 14)
+        }
+
+        let rightLimit = (hasDuration ? durationX - 8 : w - 16) - waveReserved
+        let textW = max(0, rightLimit - textX)
 
         titleLabel.frame = CGRect(x: textX, y: (h - 40) / 2, width: textW, height: 22)
         artistLabel.frame = CGRect(x: textX, y: (h - 40) / 2 + 20, width: textW, height: 19)

@@ -40,28 +40,66 @@ func renderIcon(pixels: Int) -> CGImage? {
     guard let ctx = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
                               bytesPerRow: 0, space: cs,
                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-    // Apple Music red #FA2D48
-    ctx.setFillColor(red: 0xFA / 255.0, green: 0x2D / 255.0, blue: 0x48 / 255.0, alpha: 1.0)
-    ctx.fill(CGRect(x: 0, y: 0, width: s, height: s))
 
-    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-
-    func drawHead(cx: CGFloat, cy: CGFloat) {
-        ctx.saveGState()
-        ctx.translateBy(x: cx * s, y: cy * s)
-        ctx.rotate(by: -20 * .pi / 180)
-        ctx.fillEllipse(in: CGRect(x: -0.118 * s, y: -0.086 * s, width: 0.236 * s, height: 0.172 * s))
-        ctx.restoreGState()
+    // Apple Music 经典珊瑚粉红渐变背景（从右上亮粉红 #FF5E7E 过渡到左下深玫红 #E0163B）
+    let colors: [CGColor] = [
+        CGColor(colorSpace: cs, components: [0xFF / 255.0, 0x5E / 255.0, 0x7E / 255.0, 1.0])!,
+        CGColor(colorSpace: cs, components: [0xFA / 255.0, 0x2D / 255.0, 0x48 / 255.0, 1.0])!,
+        CGColor(colorSpace: cs, components: [0xDE / 255.0, 0x14 / 255.0, 0x3A / 255.0, 1.0])!
+    ]
+    if let gradient = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: [0.0, 0.48, 1.0]) {
+        ctx.drawLinearGradient(gradient,
+                               start: CGPoint(x: s * 0.2, y: s),
+                               end: CGPoint(x: s * 0.8, y: 0),
+                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
 
-    // Left & right note heads
-    drawHead(cx: 0.31, cy: 0.30)
-    drawHead(cx: 0.67, cy: 0.30)
+    // 使用 TransparencyLayer 合并整个音符作为一个整体投射单一柔和阴影（消除横梁与竖杆接缝阴影）
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.018),
+                  blur: s * 0.045,
+                  color: CGColor(colorSpace: cs, components: [0.32, 0, 0.08, 0.30])!)
+    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+    ctx.setFillColor(CGColor(colorSpace: cs, components: [1, 1, 1, 1])!)
 
-    // Stems and beam
-    ctx.fill(CGRect(x: 0.382 * s, y: 0.30 * s, width: 0.042 * s, height: 0.43 * s))
-    ctx.fill(CGRect(x: 0.742 * s, y: 0.30 * s, width: 0.042 * s, height: 0.43 * s))
-    ctx.fill(CGRect(x: 0.382 * s, y: 0.655 * s, width: 0.402 * s, height: 0.075 * s))
+    let stemW = 0.058 * s
+    let leftX = 0.36 * s
+    let rightX = 0.71 * s
+    let leftBottomY = 0.28 * s
+    let rightBottomY = 0.33 * s
+    let leftTopY = 0.67 * s
+    let rightTopY = 0.75 * s
+    let beamThick = 0.10 * s
+    let slope = (rightTopY - leftTopY) / (rightX - leftX)
+    let rightOuterTopY = rightTopY + slope * stemW
+
+    // 1. 倾斜横梁（右端与右竖杆外缘完全齐平）
+    let beam = CGMutablePath()
+    beam.move(to: CGPoint(x: leftX, y: leftTopY))
+    beam.addLine(to: CGPoint(x: rightX + stemW, y: rightOuterTopY))
+    beam.addLine(to: CGPoint(x: rightX + stemW, y: rightOuterTopY - beamThick))
+    beam.addLine(to: CGPoint(x: leftX, y: leftTopY - beamThick))
+    beam.closeSubpath()
+    ctx.addPath(beam)
+    ctx.fillPath()
+
+    // 2. 左右竖杆（与倾斜横梁无缝衔接）
+    ctx.fill(CGRect(x: leftX, y: leftBottomY, width: stemW, height: leftTopY - leftBottomY))
+    ctx.fill(CGRect(x: rightX, y: rightBottomY, width: stemW, height: rightTopY - rightBottomY))
+
+    // 3. 左右倾斜椭圆形符头
+    func drawHead(cx: CGFloat, cy: CGFloat) {
+        ctx.saveGState()
+        ctx.translateBy(x: cx, y: cy)
+        ctx.rotate(by: 16 * .pi / 180)
+        ctx.fillEllipse(in: CGRect(x: -0.108 * s, y: -0.080 * s, width: 0.216 * s, height: 0.160 * s))
+        ctx.restoreGState()
+    }
+    drawHead(cx: leftX - 0.048 * s, cy: leftBottomY)
+    drawHead(cx: rightX - 0.048 * s, cy: rightBottomY)
+
+    ctx.endTransparencyLayer()
+    ctx.restoreGState()
 
     return ctx.makeImage()
 }

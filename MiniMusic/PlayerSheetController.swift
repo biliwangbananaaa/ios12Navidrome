@@ -277,6 +277,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     private let slider = UISlider()
     private let currentTimeLabel = UILabel()
     private let remainingTimeLabel = UILabel()
+    private let bufferingSpinner = UIActivityIndicatorView(style: .gray)
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
 
@@ -409,14 +410,17 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         slider.addTarget(self, action: #selector(sliderTouchUpInside), for: .touchUpInside)
         slider.addTarget(self, action: #selector(sliderTouchUpOutside), for: .touchUpOutside)
 
-        currentTimeLabel.font = UIFont.systemFont(ofSize: 12)
+        currentTimeLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         currentTimeLabel.textColor = Theme.secondaryText
         currentTimeLabel.text = "0:00"
 
-        remainingTimeLabel.font = UIFont.systemFont(ofSize: 12)
+        remainingTimeLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         remainingTimeLabel.textColor = Theme.secondaryText
         remainingTimeLabel.textAlignment = .right
         remainingTimeLabel.text = "-0:00"
+
+        bufferingSpinner.hidesWhenStopped = true
+        bufferingSpinner.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
 
         // 标题黑粗 + 歌手与专辑粉红（参考截图 1）
         titleLabel.font = UIFont.boldSystemFont(ofSize: 21)
@@ -468,7 +472,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         volumeView.showsRouteButton = false
         volumeView.tintColor = Theme.secondaryText
 
-        for v in [slider, currentTimeLabel, remainingTimeLabel, titleLabel, subtitleLabel,
+        for v in [slider, currentTimeLabel, remainingTimeLabel, bufferingSpinner, titleLabel, subtitleLabel,
                   prevButton, playPauseButton, nextButton,
                   shuffleButton, repeatButton, routePickerView, moreButton,
                   volLowIcon, volumeView, volHighIcon] {
@@ -579,6 +583,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         slider.frame = CGRect(x: 24, y: sliderY, width: max(0, w - 48), height: sliderH)
         currentTimeLabel.frame = CGRect(x: 24, y: timeY, width: 80, height: 16)
         remainingTimeLabel.frame = CGRect(x: w - 104, y: timeY, width: 80, height: 16)
+        bufferingSpinner.center = CGPoint(x: w / 2, y: timeY + 8)
 
         titleLabel.frame = CGRect(x: 20, y: titleY, width: max(0, w - 40), height: 26)
         subtitleLabel.frame = CGRect(x: 20, y: subY, width: max(0, w - 40), height: 22)
@@ -661,6 +666,12 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
             }
         }
 
+        if engine.isBuffering {
+            if !bufferingSpinner.isAnimating { bufferingSpinner.startAnimating() }
+        } else {
+            bufferingSpinner.stopAnimating()
+        }
+
         let playing = engine.isPlaying
         if playing != lastRenderedPlaying {
             lastRenderedPlaying = playing
@@ -712,6 +723,14 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     @objc private func closeTapped() { dismiss(animated: true, completion: nil) }
 
     @objc private func transportTapped(_ sender: UIButton) {
+        Haptic.light()
+        UIView.animate(withDuration: 0.10, animations: {
+            sender.transform = CGAffineTransform(scaleX: 0.90, y: 0.90)
+        }) { _ in
+            UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.65,
+                           initialSpringVelocity: 0.5, options: [.allowUserInteraction],
+                           animations: { sender.transform = .identity }, completion: nil)
+        }
         switch sender.tag {
         case 1: AudioEngine.shared.previous()
         case 3: AudioEngine.shared.next(userInitiated: true)
@@ -719,8 +738,8 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         }
     }
 
-    @objc private func shuffleTapped() { AudioEngine.shared.toggleShuffle() }
-    @objc private func repeatTapped() { AudioEngine.shared.cycleRepeatMode() }
+    @objc private func shuffleTapped() { Haptic.light(); AudioEngine.shared.toggleShuffle() }
+    @objc private func repeatTapped() { Haptic.light(); AudioEngine.shared.cycleRepeatMode() }
 
     @objc private func moreTapped() {
         guard let song = AudioEngine.shared.currentSong else { return }
@@ -927,6 +946,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         case .began:
             guard let ip = tableView.indexPathForRow(at: loc), ip.section == upNextSection,
                   let cell = tableView.cellForRow(at: ip) else { return }
+            Haptic.light()
             draggingIndexPath = ip
             if let snap = cell.snapshotView(afterScreenUpdates: false) {
                 snap.frame = cell.frame
@@ -1347,11 +1367,13 @@ private final class MoreActionSheetController: UIViewController {
     }
 
     @objc private func likeTapped() {
+        Haptic.light()
         SubsonicAPI.shared.star(songID: song.id, starred: true) { _ in }
         dismiss(animated: true, completion: nil)
     }
 
     @objc private func dislikeTapped() {
+        Haptic.light()
         SubsonicAPI.shared.star(songID: song.id, starred: false) { _ in }
         dismiss(animated: true, completion: nil)
     }

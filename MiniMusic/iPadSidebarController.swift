@@ -4,6 +4,7 @@ import UIKit
 
 enum SidebarSelection: Equatable {
     case recentlyAdded
+    case favorites
     case artists
     case albums
     case songs
@@ -34,6 +35,7 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
 
     private let libraryItems: [(title: String, icon: IconFactory.Kind, sel: SidebarSelection)] = [
         ("最近添加", .clock, .recentlyAdded),
+        ("我喜欢", .heart, .favorites),
         ("艺人", .person, .artists),
         ("专辑", .album, .albums),
         ("歌曲", .musicNote, .songs)
@@ -165,9 +167,10 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
         var target: IndexPath?
         switch selection {
         case .recentlyAdded: target = IndexPath(row: 0, section: 0)
-        case .artists: target = IndexPath(row: 1, section: 0)
-        case .albums: target = IndexPath(row: 2, section: 0)
-        case .songs: target = IndexPath(row: 3, section: 0)
+        case .favorites: target = IndexPath(row: 1, section: 0)
+        case .artists: target = IndexPath(row: 2, section: 0)
+        case .albums: target = IndexPath(row: 3, section: 0)
+        case .songs: target = IndexPath(row: 4, section: 0)
         case .playlist(let p):
             if let row = playlists.firstIndex(where: { $0.id == p.id }) {
                 target = IndexPath(row: row, section: 1)

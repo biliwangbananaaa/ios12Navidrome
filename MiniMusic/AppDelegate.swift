@@ -66,7 +66,7 @@ enum Theme {
 
 enum IconFactory {
     enum Kind {
-        case library, playlist, search, settings
+        case library, libraryActive, playlist, playlistActive, search, searchActive, settings
         case play, pause, next, prev, prevDouble, nextDouble
         case shuffle, repeatAll, repeatOne
         case chevron, chevronDown, clock, person, album, musicNote
@@ -136,31 +136,67 @@ enum IconFactory {
 
         switch kind {
         case .library:
-            for col in 0..<2 {
-                for row in 0..<2 {
-                    let r = CGRect(x: (0.13 + CGFloat(col) * 0.41) * s, y: (0.13 + CGFloat(row) * 0.41) * s,
-                                   width: 0.33 * s, height: 0.33 * s)
-                    let p = UIBezierPath(roundedRect: r, cornerRadius: 0.07 * s)
-                    p.lineWidth = lw
-                    p.stroke()
-                }
-            }
-        case .playlist:
-            for y in [CGFloat(0.25), 0.50, 0.75] {
-                strokePath { p in
-                    p.move(to: CGPoint(x: 0.32 * s, y: y * s))
-                    p.addLine(to: CGPoint(x: 0.88 * s, y: y * s))
-                }
-                ctx.fillEllipse(in: CGRect(x: 0.12 * s, y: (y - 0.045) * s, width: 0.09 * s, height: 0.09 * s))
-            }
-        case .search:
+            // 精细化资料库图标（未选中态 1.5pt 锐利唱片盒 + 音符）
             strokePath { p in
-                p.addArc(withCenter: CGPoint(x: 0.45 * s, y: 0.45 * s), radius: 0.28 * s, startAngle: 0, endAngle: .pi * 2, clockwise: true)
+                p.lineWidth = max(1.4, s * 0.062)
+                p.move(to: CGPoint(x: 0.30 * s, y: 0.12 * s))
+                p.addLine(to: CGPoint(x: 0.70 * s, y: 0.12 * s))
+                p.append(UIBezierPath(roundedRect: CGRect(x: 0.19 * s, y: 0.22 * s, width: 0.62 * s, height: 0.64 * s), cornerRadius: 0.10 * s))
+            }
+            ctx.fillEllipse(in: CGRect(x: 0.34 * s, y: 0.59 * s, width: 0.13 * s, height: 0.10 * s))
+            ctx.fillEllipse(in: CGRect(x: 0.54 * s, y: 0.55 * s, width: 0.13 * s, height: 0.10 * s))
+            strokePath { p in
+                p.lineWidth = max(1.3, s * 0.056)
+                p.move(to: CGPoint(x: 0.45 * s, y: 0.63 * s))
+                p.addLine(to: CGPoint(x: 0.45 * s, y: 0.39 * s))
+                p.addLine(to: CGPoint(x: 0.65 * s, y: 0.35 * s))
+                p.addLine(to: CGPoint(x: 0.65 * s, y: 0.59 * s))
+            }
+        case .libraryActive:
+            // 选中态实心唱片盒 + 镂空音符
+            strokePath { p in
+                p.lineWidth = max(1.6, s * 0.068)
+                p.move(to: CGPoint(x: 0.30 * s, y: 0.12 * s))
+                p.addLine(to: CGPoint(x: 0.70 * s, y: 0.12 * s))
+            }
+            UIBezierPath(roundedRect: CGRect(x: 0.19 * s, y: 0.22 * s, width: 0.62 * s, height: 0.64 * s), cornerRadius: 0.10 * s).fill()
+            ctx.setBlendMode(.clear)
+            ctx.fillEllipse(in: CGRect(x: 0.34 * s, y: 0.59 * s, width: 0.14 * s, height: 0.10 * s))
+            ctx.fillEllipse(in: CGRect(x: 0.54 * s, y: 0.55 * s, width: 0.14 * s, height: 0.10 * s))
+            strokePath { p in
+                p.lineWidth = max(1.5, s * 0.062)
+                p.move(to: CGPoint(x: 0.45 * s, y: 0.63 * s))
+                p.addLine(to: CGPoint(x: 0.45 * s, y: 0.39 * s))
+                p.addLine(to: CGPoint(x: 0.65 * s, y: 0.35 * s))
+                p.addLine(to: CGPoint(x: 0.65 * s, y: 0.59 * s))
+            }
+            ctx.setBlendMode(.normal)
+        case .playlist, .playlistActive:
+            let lineW = (kind == .playlistActive) ? max(1.9, s * 0.082) : max(1.4, s * 0.062)
+            strokePath { p in
+                p.lineWidth = lineW
+                p.move(to: CGPoint(x: 0.15 * s, y: 0.27 * s))
+                p.addLine(to: CGPoint(x: 0.66 * s, y: 0.27 * s))
+                p.move(to: CGPoint(x: 0.15 * s, y: 0.49 * s))
+                p.addLine(to: CGPoint(x: 0.66 * s, y: 0.49 * s))
+                p.move(to: CGPoint(x: 0.15 * s, y: 0.71 * s))
+                p.addLine(to: CGPoint(x: 0.48 * s, y: 0.71 * s))
+                p.move(to: CGPoint(x: 0.78 * s, y: 0.72 * s))
+                p.addLine(to: CGPoint(x: 0.78 * s, y: 0.44 * s))
+                p.addLine(to: CGPoint(x: 0.89 * s, y: 0.41 * s))
+            }
+            ctx.fillEllipse(in: CGRect(x: 0.62 * s, y: 0.65 * s, width: 0.18 * s, height: 0.14 * s))
+        case .search, .searchActive:
+            let ringW = (kind == .searchActive) ? max(2.0, s * 0.088) : max(1.5, s * 0.065)
+            let handleW = (kind == .searchActive) ? max(2.3, s * 0.098) : max(1.8, s * 0.078)
+            strokePath { p in
+                p.lineWidth = ringW
+                p.addArc(withCenter: CGPoint(x: 0.44 * s, y: 0.44 * s), radius: 0.27 * s, startAngle: 0, endAngle: .pi * 2, clockwise: true)
             }
             strokePath { p in
-                p.lineWidth = s * 0.10
-                p.move(to: CGPoint(x: 0.65 * s, y: 0.65 * s))
-                p.addLine(to: CGPoint(x: 0.88 * s, y: 0.88 * s))
+                p.lineWidth = handleW
+                p.move(to: CGPoint(x: 0.64 * s, y: 0.64 * s))
+                p.addLine(to: CGPoint(x: 0.86 * s, y: 0.86 * s))
             }
         case .settings:
             strokePath { p in
@@ -435,6 +471,77 @@ enum IconFactory {
 
         let result = UIGraphicsGetImageFromCurrentImageContext()
         return (result ?? UIImage()).withRenderingMode(.alwaysTemplate)
+    }
+}
+
+// MARK: - 轻触觉反馈与 3 柱纯 CALayer 动态音律条（零 CPU/Timer 开销）
+
+enum Haptic {
+    static func light() {
+        let gen = UIImpactFeedbackGenerator(style: .light)
+        gen.impactOccurred()
+    }
+}
+
+final class SoundWaveIndicatorView: UIView {
+    private let bars: [CALayer] = [CALayer(), CALayer(), CALayer()]
+    private var isAnimating = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        for bar in bars {
+            bar.backgroundColor = Theme.accent.cgColor
+            bar.cornerRadius = 1.0
+            bar.anchorPoint = CGPoint(x: 0.5, y: 1.0)
+            layer.addSublayer(bar)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width, h = bounds.height
+        guard w > 0, h > 0 else { return }
+        let barW: CGFloat = 2.5
+        let gap: CGFloat = 2.5
+        let totalW = barW * 3 + gap * 2
+        let startX = (w - totalW) / 2
+        let staticRatios: [CGFloat] = [0.42, 0.78, 0.55]
+        for (i, bar) in bars.enumerated() {
+            let x = startX + CGFloat(i) * (barW + gap) + barW / 2
+            bar.position = CGPoint(x: x, y: h)
+            bar.bounds = CGRect(x: 0, y: 0, width: barW, height: max(3, h * staticRatios[i]))
+        }
+        if isAnimating { startAnimations() }
+    }
+
+    func setAnimating(_ animating: Bool) {
+        isAnimating = animating
+        if animating {
+            startAnimations()
+        } else {
+            for bar in bars { bar.removeAllAnimations() }
+        }
+    }
+
+    private func startAnimations() {
+        let h = max(10, bounds.height)
+        let durations: [CFTimeInterval] = [0.46, 0.58, 0.42]
+        let fromH: [CGFloat] = [h * 0.25, h * 0.40, h * 0.20]
+        let toH: [CGFloat] = [h * 0.92, h * 0.98, h * 0.85]
+        for (i, bar) in bars.enumerated() {
+            let anim = CABasicAnimation(keyPath: "bounds.size.height")
+            anim.fromValue = fromH[i]
+            anim.toValue = toH[i]
+            anim.duration = durations[i]
+            anim.autoreverses = true
+            anim.repeatCount = .infinity
+            anim.isRemovedOnCompletion = false
+            bar.add(anim, forKey: "wave")
+        }
     }
 }
 

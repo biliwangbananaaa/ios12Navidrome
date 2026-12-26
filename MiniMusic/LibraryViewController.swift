@@ -42,7 +42,7 @@ final class LibraryViewController: UIViewController {
     private var requestTask: URLSessionDataTask?
 
     private let homeCategories: [(title: String, icon: IconFactory.Kind)] = [
-        ("艺人", .person), ("专辑", .album), ("歌曲", .musicNote)
+        ("我喜欢", .heart), ("艺人", .person), ("专辑", .album), ("歌曲", .musicNote)
     ]
 
     init(mode: Mode) {
@@ -74,6 +74,9 @@ final class LibraryViewController: UIViewController {
         collectionView.register(SectionHeaderView.self,
                                 forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
                                 withReuseIdentifier: "header")
+        collectionView.register(ArtistDetailHeaderView.self,
+                                forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
+                                withReuseIdentifier: "artistHeader")
         view.addSubview(collectionView)
 
         if case .home = mode {
@@ -121,6 +124,16 @@ final class LibraryViewController: UIViewController {
     @objc private func openArtistAllSongs() {
         guard case .artistAlbums(let artist) = mode, let nav = navigationController else { return }
         pushWithInlineTitle(SongListViewController(artist: artist), on: nav)
+    }
+
+    private func playArtistSongs(artist: Artist, shuffle: Bool) {
+        Haptic.light()
+        _ = SubsonicAPI.shared.search(query: artist.name, artistCount: 0, albumCount: 0, songCount: 60) { result in
+            if case .success(let r) = result, !r.songs.isEmpty {
+                let start = shuffle ? Int(arc4random_uniform(UInt32(r.songs.count))) : 0
+                AudioEngine.shared.play(songs: r.songs, startIndex: start, shuffle: shuffle)
+            }
+        }
     }
 
     deinit {
@@ -367,6 +380,15 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
     func collectionView(_ collectionView: UICollectionView,
                         viewForSupplementaryElementOfKind kind: String,
                         at indexPath: IndexPath) -> UICollectionReusableView {
+        if case .artistAlbums(let artist) = mode {
+            let header = collectionView.dequeueReusableSupplementaryView(
+                ofKind: UICollectionView.elementKindSectionHeader,
+                withReuseIdentifier: "artistHeader", for: indexPath) as! ArtistDetailHeaderView
+            header.configure(artist: artist, albumCount: albums.count)
+            header.onPlay = { [weak self] in self?.playArtistSongs(artist: artist, shuffle: false) }
+            header.onShuffle = { [weak self] in self?.playArtistSongs(artist: artist, shuffle: true) }
+            return header
+        }
         let header = collectionView.dequeueReusableSupplementaryView(
             ofKind: UICollectionView.elementKindSectionHeader,
             withReuseIdentifier: "header", for: indexPath) as! SectionHeaderView
@@ -429,6 +451,7 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
                         referenceSizeForHeaderInSection section: Int) -> CGSize {
         let w = collectionView.bounds.width
+        if case .artistAlbums = mode { return CGSize(width: w, height: 286) }
         if case .home = mode, section == 1 { return CGSize(width: w, height: 42) }
         if case .artists = mode { return CGSize(width: w, height: 30) }
         return .zero
@@ -450,8 +473,10 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
             if case .home = mode {
                 switch indexPath.item {
                 case 0:
-                    pushWithInlineTitle(LibraryViewController(mode: .artists), on: nav)
+                    pushWithInlineTitle(SongListViewController(starredTitle: "我喜欢"), on: nav)
                 case 1:
+                    pushWithInlineTitle(LibraryViewController(mode: .artists), on: nav)
+                case 2:
                     pushWithInlineTitle(LibraryViewController(mode: .albums), on: nav)
                 default:
                     pushWithInlineTitle(SongListViewController(randomSongsTitle: "歌曲"), on: nav)
@@ -472,6 +497,113 @@ extension LibraryViewController: UICollectionViewDataSource, UICollectionViewDel
     private func pushWithInlineTitle(_ vc: UIViewController, on nav: UINavigationController) {
         vc.navigationItem.largeTitleDisplayMode = .never
         nav.pushViewController(vc, animated: true)
+    }
+}
+
+// MARK: - 艺人详情顶部头部（居中圆形头像 + 艺人名字 + 播放/随机播放一行 + 专辑标题）
+
+final class ArtistDetailHeaderView: UICollectionReusableView {
+    var onPlay: (() -> Void)?
+    var onShuffle: (() -> Void)?
+
+    private let avatarView = CoverImageView()
+    private let fallbackCircle = UIView()
+    private let fallbackIcon = UIImageView()
+    private let nameLabel = UILabel()
+    private let countLabel = UILabel()
+    private let playButton = UIButton(type: .custom)
+    private let shuffleButton = UIButton(type: .custom)
+    private let divider = Theme.makeHairlineView()
+    private let sectionTitle = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = Theme.background
+
+        fallbackCircle.backgroundColor = Theme.buttonBackground
+        fallbackIcon.image = IconFactory.image(.person, size: 52)
+        fallbackIcon.tintColor = Theme.accent
+        fallbackIcon.contentMode = .scaleAspectFit
+        fallbackCircle.addSubview(fallbackIcon)
+
+        nameLabel.font = UIFont.boldSystemFont(ofSize: 24)
+        nameLabel.textColor = Theme.primaryText
+        nameLabel.textAlignment = .center
+        nameLabel.lineBreakMode = .byTruncatingTail
+
+        countLabel.font = UIFont.systemFont(ofSize: 13)
+        countLabel.textColor = Theme.secondaryText
+        countLabel.textAlignment = .center
+
+        styleActionButton(playButton, title: "播放", icon: .play)
+        styleActionButton(shuffleButton, title: "随机播放", icon: .shuffle)
+        playButton.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
+        shuffleButton.addTarget(self, action: #selector(shuffleTapped), for: .touchUpInside)
+
+        sectionTitle.text = "专辑"
+        sectionTitle.font = UIFont.boldSystemFont(ofSize: 19)
+        sectionTitle.textColor = Theme.primaryText
+
+        addSubview(fallbackCircle)
+        addSubview(avatarView)
+        addSubview(nameLabel)
+        addSubview(countLabel)
+        addSubview(playButton)
+        addSubview(shuffleButton)
+        addSubview(divider)
+        addSubview(sectionTitle)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func styleActionButton(_ btn: UIButton, title: String, icon: IconFactory.Kind) {
+        btn.backgroundColor = Theme.buttonBackground
+        btn.layer.cornerRadius = 10
+        btn.setTitle(title, for: .normal)
+        btn.setTitleColor(Theme.accent, for: .normal)
+        btn.titleLabel?.font = UIFont.boldSystemFont(ofSize: 15)
+        btn.tintColor = Theme.accent
+        btn.setImage(IconFactory.image(icon, size: 15), for: .normal)
+        btn.imageEdgeInsets = UIEdgeInsets(top: 0, left: -2, bottom: 0, right: 6)
+    }
+
+    func configure(artist: Artist, albumCount: Int) {
+        nameLabel.text = artist.name
+        let cnt = albumCount > 0 ? albumCount : (artist.albumCount ?? 0)
+        countLabel.text = cnt > 0 ? "\(cnt) 张专辑" : "艺人"
+        if let cid = artist.coverArt, !cid.isEmpty {
+            fallbackCircle.isHidden = true
+            avatarView.isHidden = false
+            avatarView.setCover(coverArtID: cid, pixelSize: 240, radius: 120, serverSize: 240)
+        } else {
+            avatarView.cancelLoad()
+            avatarView.isHidden = true
+            fallbackCircle.isHidden = false
+        }
+        setNeedsLayout()
+    }
+
+    @objc private func playTapped() { onPlay?() }
+    @objc private func shuffleTapped() { onShuffle?() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width
+        let side: CGFloat = 116
+        avatarView.frame = CGRect(x: (w - side) / 2, y: 14, width: side, height: side)
+        fallbackCircle.frame = avatarView.frame
+        fallbackCircle.layer.cornerRadius = side / 2
+        fallbackIcon.frame = CGRect(x: (side - 52) / 2, y: (side - 52) / 2, width: 52, height: 52)
+
+        nameLabel.frame = CGRect(x: 20, y: 140, width: max(0, w - 40), height: 28)
+        countLabel.frame = CGRect(x: 20, y: 170, width: max(0, w - 40), height: 18)
+
+        let btnW = floor((w - 32 - 12) / 2)
+        playButton.frame = CGRect(x: 16, y: 198, width: btnW, height: 44)
+        shuffleButton.frame = CGRect(x: 16 + btnW + 12, y: 198, width: btnW, height: 44)
+
+        divider.frame = CGRect(x: 16, y: 252, width: max(0, w - 32), height: Theme.hairline)
+        sectionTitle.frame = CGRect(x: 16, y: 258, width: max(0, w - 32), height: 24)
     }
 }
 
@@ -901,7 +1033,30 @@ final class PlaylistsViewController: UIViewController, UITableViewDataSource, UI
     }
 }
 
-// MARK: - 全局聚合搜索页（/rest/search3，300ms 防抖，艺人/专辑/歌曲分组）
+// MARK: - 本地最近搜索历史（最多 8 条）
+
+private enum RecentSearchStore {
+    private static let key = "mm_recent_searches"
+
+    static func items() -> [String] {
+        return UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+
+    static func add(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        var list = items().filter { $0.caseInsensitiveCompare(q) != .orderedSame }
+        list.insert(q, at: 0)
+        if list.count > 8 { list = Array(list.prefix(8)) }
+        UserDefaults.standard.set(list, forKey: key)
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+}
+
+// MARK: - 全局聚合搜索页（/rest/search3，300ms 防抖，艺人/专辑/歌曲分组 + 最近搜索）
 
 final class SearchViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
     private let embedsSearchBar: Bool
@@ -917,6 +1072,7 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     private var searchTask: URLSessionDataTask?
 
     private enum ResultSection {
+        case recent([String])
         case artists([Artist])
         case albums([Album])
         case songs([Song])
@@ -981,7 +1137,27 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
 
         if !query.isEmpty {
             runSearch(query: query)
+        } else {
+            showRecentSearchesIfAvailable()
         }
+    }
+
+    private func showRecentSearchesIfAvailable() {
+        let recents = RecentSearchStore.items()
+        if !recents.isEmpty {
+            sections = [.recent(recents)]
+            statusLabel.isHidden = true
+        } else {
+            sections = []
+            statusLabel.text = "输入关键词，搜索艺人、专辑与歌曲"
+            statusLabel.isHidden = false
+        }
+        tableView.reloadData()
+    }
+
+    @objc private func clearRecentTapped() {
+        RecentSearchStore.clear()
+        showRecentSearchesIfAvailable()
     }
 
     deinit {
@@ -1019,14 +1195,12 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         searchTask?.cancel()
 
         guard !q.isEmpty else {
-            sections = []
-            statusLabel.text = "输入关键词，搜索艺人、专辑与歌曲"
-            statusLabel.isHidden = false
             spinner.stopAnimating()
-            tableView.reloadData()
+            showRecentSearchesIfAvailable()
             return
         }
 
+        RecentSearchStore.add(q)
         spinner.startAnimating()
         statusLabel.isHidden = true
         // 规范 3.2：搜索完全下沉服务端，artistCount=5, albumCount=10, songCount=30
@@ -1060,6 +1234,7 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         guard sections.indices.contains(section) else { return 0 }
         switch sections[section] {
+        case .recent(let r): return r.count
         case .artists(let a): return a.count
         case .albums(let a): return a.count
         case .songs(let s): return s.count
@@ -1069,6 +1244,7 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         guard sections.indices.contains(section) else { return nil }
         switch sections[section] {
+        case .recent: return "最近搜索"
         case .artists: return "艺人"
         case .albums: return "专辑"
         case .songs: return "歌曲"
@@ -1078,13 +1254,23 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat { return 32 }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        let v = UIView()
+        let w = max(320, tableView.bounds.width)
+        let v = UIView(frame: CGRect(x: 0, y: 0, width: w, height: 32))
         v.backgroundColor = Theme.background
         let l = UILabel(frame: CGRect(x: 16, y: 0, width: 200, height: 32))
         l.text = self.tableView(tableView, titleForHeaderInSection: section)
         l.font = UIFont.boldSystemFont(ofSize: 14)
         l.textColor = Theme.secondaryText
         v.addSubview(l)
+        if sections.indices.contains(section), case .recent = sections[section] {
+            let clearBtn = UIButton(type: .system)
+            clearBtn.setTitle("清空", for: .normal)
+            clearBtn.setTitleColor(Theme.accent, for: .normal)
+            clearBtn.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+            clearBtn.frame = CGRect(x: w - 64, y: 0, width: 48, height: 32)
+            clearBtn.addTarget(self, action: #selector(clearRecentTapped), for: .touchUpInside)
+            v.addSubview(clearBtn)
+        }
         return v
     }
 
@@ -1092,6 +1278,9 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         let cell = tableView.dequeueReusableCell(withIdentifier: "search", for: indexPath) as! MediaListCell
         guard sections.indices.contains(indexPath.section) else { return cell }
         switch sections[indexPath.section] {
+        case .recent(let list):
+            cell.configure(title: list[indexPath.row], subtitle: "", coverID: nil, icon: .clock, iconTint: Theme.secondaryText)
+            cell.setTitleHighlight(false)
         case .artists(let list):
             let a = list[indexPath.row]
             cell.configure(title: a.name, subtitle: a.albumCount.map { "\($0) 张专辑" } ?? "艺人",
@@ -1115,6 +1304,9 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         view.endEditing(true)
         guard sections.indices.contains(indexPath.section) else { return }
         switch sections[indexPath.section] {
+        case .recent(let list):
+            let term = list[indexPath.row]
+            updateQuery(term)
         case .artists(let list):
             let vc = LibraryViewController(mode: .artistAlbums(list[indexPath.row]))
             vc.navigationItem.largeTitleDisplayMode = .never

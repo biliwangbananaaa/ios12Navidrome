@@ -70,7 +70,11 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         searchVC.title = "搜索"
         searchVC.navigationItem.largeTitleDisplayMode = .always
 
-        let tabBarIcons: [IconFactory.Kind] = [.library, .playlist, .search]
+        let tabBarIcons: [(normal: IconFactory.Kind, selected: IconFactory.Kind)] = [
+            (.library, .libraryActive),
+            (.playlist, .playlistActive),
+            (.search, .searchActive)
+        ]
         let titles = ["资料库", "歌单", "搜索"]
         let roots: [UIViewController] = [libraryVC, playlistsVC, searchVC]
 
@@ -78,7 +82,13 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
             let nav = UINavigationController(rootViewController: vc)
             Theme.configureNavigationBar(nav.navigationBar)
             nav.navigationBar.prefersLargeTitles = true
-            nav.tabBarItem = UITabBarItem(title: titles[index], image: IconFactory.image(tabBarIcons[index], size: 25), tag: index)
+            let item = UITabBarItem(
+                title: titles[index],
+                image: IconFactory.image(tabBarIcons[index].normal, size: 24),
+                selectedImage: IconFactory.image(tabBarIcons[index].selected, size: 24)
+            )
+            item.tag = index
+            nav.tabBarItem = item
             // 子控制器自身设置 bottom 安全区（iOS 12 上设在 UINavigationController 不会稳定下传），并在 push 新页时同步
             nav.delegate = self
             vc.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: miniPlayer.isHidden ? 0 : miniPlayerHeight, right: 0)
@@ -177,6 +187,11 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
             let v = LibraryViewController(mode: .recentlyAdded)
             v.title = "最近添加"
             v.navigationItem.largeTitleDisplayMode = .always
+            vc = v
+        case .favorites:
+            let v = SongListViewController(starredTitle: "我喜欢")
+            v.title = "我喜欢"
+            v.navigationItem.largeTitleDisplayMode = .never
             vc = v
         case .artists:
             let v = LibraryViewController(mode: .artists)
@@ -432,9 +447,9 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func tapped() { onTap?() }
-    @objc private func playTapped() { AudioEngine.shared.togglePlayPause() }
-    @objc private func nextTapped() { AudioEngine.shared.next(userInitiated: true) }
-    @objc private func prevTapped() { AudioEngine.shared.previous() }
+    @objc private func playTapped() { Haptic.light(); AudioEngine.shared.togglePlayPause() }
+    @objc private func nextTapped() { Haptic.light(); AudioEngine.shared.next(userInitiated: true) }
+    @objc private func prevTapped() { Haptic.light(); AudioEngine.shared.previous() }
     @objc private func handleTick() { updateProgress() }
 
     func refresh() {
