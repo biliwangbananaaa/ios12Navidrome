@@ -150,11 +150,13 @@ final class LibraryViewController: UIViewController {
         let w = view.bounds.width, h = view.bounds.height
         let topSafe = view.safeAreaInsets.top
         if let bar = homeHeaderBar {
-            let barH = topSafe + 56
+            // 与 iOS 12 原生 Large Title NavigationBar（44pt 顶栏 + 52pt 大标题 = 96pt）完全同高，
+            // 切换 资料库 / 歌单 / 搜索 三个 Tab 时顶部空间与大字基线零跳动
+            let barH = topSafe + 96
             bar.frame = CGRect(x: 0, y: 0, width: w, height: barH)
-            // 大字“资料库”与右侧 34pt 圆形头像水平同行居中对齐
-            homeTitleLabel.frame = CGRect(x: 16, y: topSafe + 10, width: max(0, w - 80), height: 40)
-            homeAvatarButton.frame = CGRect(x: w - 16 - 34, y: topSafe + 13, width: 34, height: 34)
+            // 大字“资料库”与右侧 34pt 圆形头像位于原生大标题行（y = topSafe + 44 .. 96）内水平居中对齐
+            homeTitleLabel.frame = CGRect(x: 16, y: topSafe + 48, width: max(0, w - 80), height: 41)
+            homeAvatarButton.frame = CGRect(x: w - 16 - 34, y: topSafe + 51, width: 34, height: 34)
             homeHeaderLine.frame = CGRect(x: 0, y: barH - Theme.hairline, width: w, height: Theme.hairline)
             collectionView.frame = CGRect(x: 0, y: barH, width: w, height: max(0, h - barH))
         } else {
