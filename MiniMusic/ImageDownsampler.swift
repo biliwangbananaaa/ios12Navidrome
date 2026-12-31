@@ -81,6 +81,8 @@ final class ImageDownsampler {
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(clearMemoryCache),
                        name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        nc.addObserver(self, selector: #selector(clearMemoryCache),
+                       name: UIApplication.didEnterBackgroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(serverConfigChanged),
                        name: .mmServerConfigChanged, object: nil)
     }
@@ -372,9 +374,21 @@ final class ImageDownsampler {
         let rect = CGRect(x: 0, y: 0, width: w, height: h)
         let maxR = min(CGFloat(w), CGFloat(h)) / 2.0
         let r = min(radius * scaleFactor, maxR)
+        ctx.saveGState()
         ctx.addPath(CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil))
         ctx.clip()
         ctx.draw(cg, in: rect)
+        ctx.restoreGState()
+
+        // 后台位图预绘 0.5pt 极细描边，彻底免除主线程 CALayer.borderWidth / cornerRadius 合成开销
+        let strokeW = max(1.0, Theme.hairline * scaleFactor)
+        let insetRect = rect.insetBy(dx: strokeW * 0.5, dy: strokeW * 0.5)
+        let strokeR = max(0, r - strokeW * 0.5)
+        ctx.setStrokeColor(UIColor(white: 0, alpha: 0.06).cgColor)
+        ctx.setLineWidth(strokeW)
+        ctx.addPath(CGPath(roundedRect: insetRect, cornerWidth: strokeR, cornerHeight: strokeR, transform: nil))
+        ctx.strokePath()
+
         guard let out = ctx.makeImage() else { return UIImage(cgImage: cg) }
         return UIImage(cgImage: out, scale: scaleFactor, orientation: .up)
     }
@@ -437,6 +451,15 @@ final class ImageDownsampler {
             UIColor.white.setFill()
             let holeD = s * 0.13
             UIBezierPath(ovalIn: CGRect(x: (s - holeD) / 2, y: (s - holeD) / 2, width: holeD, height: holeD)).fill()
+        }
+
+        if radius > 0 {
+            let strokeW = Theme.hairline
+            let insetRect = CGRect(x: 0, y: 0, width: s, height: s).insetBy(dx: strokeW * 0.5, dy: strokeW * 0.5)
+            let strokePath = UIBezierPath(roundedRect: insetRect, cornerRadius: max(0, radius - strokeW * 0.5))
+            strokePath.lineWidth = strokeW
+            UIColor(white: 0, alpha: 0.06).setStroke()
+            strokePath.stroke()
         }
 
         let img = UIGraphicsGetImageFromCurrentImageContext()

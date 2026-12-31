@@ -1,6 +1,80 @@
 import UIKit
 import MediaPlayer
 import AVKit
+import AVFoundation
+
+// MARK: - 统一风格的 AirPlay 音频输出按钮（图标与左右按钮等大对齐 + 原生 AVRoutePickerView 路由面板 + 外部设备自动高亮）
+
+final class AirPlayRouteButton: UIView, AVRoutePickerViewDelegate {
+    private let iconView = UIImageView()
+    private let picker = AVRoutePickerView()
+    private let iconSize: CGFloat
+
+    init(iconSize: CGFloat) {
+        self.iconSize = iconSize
+        super.init(frame: .zero)
+        backgroundColor = .clear
+
+        iconView.image = IconFactory.image(.airplay, size: iconSize)
+        iconView.contentMode = .scaleAspectFit
+        iconView.tintColor = Theme.iconSecondary
+        iconView.isUserInteractionEnabled = false
+        addSubview(iconView)
+
+        // 透明叠加原生 AVRoutePickerView：100% 兼容 iOS 12+ 且无私有 API 依赖，点击直接唤起系统路由面板
+        picker.delegate = self
+        picker.alpha = 0.02
+        picker.tintColor = .clear
+        picker.activeTintColor = .clear
+        picker.accessibilityLabel = "隔空播放与蓝牙设备"
+        addSubview(picker)
+
+        NotificationCenter.default.addObserver(self, selector: #selector(routeChanged),
+                                               name: AVAudioSession.routeChangeNotification, object: nil)
+        updateRouteAppearance()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width, h = bounds.height
+        iconView.frame = CGRect(x: (w - iconSize) / 2, y: (h - iconSize) / 2, width: iconSize, height: iconSize)
+        picker.frame = bounds
+    }
+
+    @objc private func routeChanged() {
+        if Thread.isMainThread {
+            updateRouteAppearance()
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.updateRouteAppearance() }
+        }
+    }
+
+    func updateRouteAppearance() {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        let external = outputs.first {
+            $0.portType != .builtInSpeaker && $0.portType != .builtInReceiver
+        }
+        let active = (external != nil)
+        iconView.tintColor = active ? Theme.accent : Theme.iconSecondary
+        picker.accessibilityValue = external?.portName
+    }
+
+    func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+        Haptic.light()
+        UIView.animate(withDuration: 0.12) { self.iconView.alpha = 0.45 }
+    }
+
+    func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+        UIView.animate(withDuration: 0.18) { self.iconView.alpha = 1.0 }
+        updateRouteAppearance()
+    }
+}
 
 // MARK: - 顶部居中变形拖动条（下拉 0~75pt 时宽 ∨ 箭头平滑拉直为一根水平直线，单个 CAShapeLayer <0.1ms/帧）
 
@@ -18,6 +92,9 @@ private final class MorphGrabberView: UIControl {
         shapeLayer.lineJoin = .round
         layer.addSublayer(shapeLayer)
         setMorphProgress(0)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = "收起播放页"
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -52,7 +129,11 @@ private final class MorphGrabberView: UIControl {
 
 // MARK: - Apple Music 风格 Q 弹动态歌词视图（纯文本色切换 + transform 缩放，零高斯模糊低开销）
 
-private final class DynamicLyricsView: UIView, UIScrollViewDelegate {
+final class DynamicLyricsView: UIView, UIScrollViewDelegate {
+    var lineSize: CGFloat = 20
+    var activeSize: CGFloat = 20
+    var centered = false
+    var lineGap: CGFloat = 18
     var onSeek: ((TimeInterval) -> Void)?
 
     private let scrollView = UIScrollView()
@@ -65,7 +146,7 @@ private final class DynamicLyricsView: UIView, UIScrollViewDelegate {
     private var loadedSongID: String?
     private var requestTask: URLSessionDataTask?
 
-    private let inactiveColor = UIColor(red: 0xC2 / 255.0, green: 0xC2 / 255.0, blue: 0xC7 / 255.0, alpha: 1.0)
+    private let inactiveColor = Theme.tertiaryText
     private let activeColor = UIColor.black
 
     override init(frame: CGRect) {
@@ -148,20 +229,25 @@ private final class DynamicLyricsView: UIView, UIScrollViewDelegate {
         for (i, line) in lines.enumerated() {
             let lbl = UILabel()
             lbl.text = line.text
-            lbl.font = UIFont.boldSystemFont(ofSize: 20)
+            lbl.font = UIFont.boldSystemFont(ofSize: lineSize)
+            lbl.textAlignment = centered ? .center : .left
             lbl.textColor = isSynced ? inactiveColor : activeColor
             lbl.numberOfLines = 0
             lbl.tag = i
             lbl.isUserInteractionEnabled = (line.time != nil)
             if line.time != nil {
                 lbl.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(lineTapped(_:))))
-                lbl.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+                lbl.transform = centered ? .identity : CGAffineTransform(scaleX: 0.92, y: 0.92)
             }
             scrollView.addSubview(lbl)
             lineLabels.append(lbl)
         }
         layoutLyricLabels()
         sync(to: AudioEngine.shared.currentTime, animated: false)
+    }
+
+    var canScrollUp: Bool {
+        return scrollView.contentOffset.y > 1.0
     }
 
     private func layoutLyricLabels() {
@@ -171,14 +257,16 @@ private final class DynamicLyricsView: UIView, UIScrollViewDelegate {
         let textW = max(80, w - padX * 2)
         let topPad = max(24, bounds.height * 0.34)
         var y = topPad
-        for lbl in lineLabels {
+        for (i, lbl) in lineLabels.enumerated() {
             let savedTransform = lbl.transform
             lbl.transform = .identity
+            if centered { lbl.font = UIFont.boldSystemFont(ofSize: activeSize) }
             let sz = lbl.sizeThatFits(CGSize(width: textW, height: .greatestFiniteMagnitude))
+            if centered { lbl.font = UIFont.boldSystemFont(ofSize: (i == activeIndex) ? activeSize : lineSize) }
             let h = max(28, ceil(sz.height))
             lbl.frame = CGRect(x: padX, y: y, width: textW, height: h)
             lbl.transform = savedTransform
-            y += h + 18
+            y += h + lineGap
         }
         scrollView.contentSize = CGSize(width: w, height: y + bounds.height * 0.45)
     }
@@ -205,12 +293,19 @@ private final class DynamicLyricsView: UIView, UIScrollViewDelegate {
             if prev >= 0 && prev < self.lineLabels.count {
                 let oldLbl = self.lineLabels[prev]
                 oldLbl.textColor = self.inactiveColor
-                oldLbl.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+                let idle = self.lineSize > 0 ? min(1, (self.lineSize / max(self.activeSize, 1))) : 0.92
+                oldLbl.transform = self.centered ? .identity : CGAffineTransform(scaleX: idle, y: idle)
+                if self.centered { oldLbl.font = UIFont.boldSystemFont(ofSize: self.lineSize) }
             }
             if found >= 0 && found < self.lineLabels.count {
                 let newLbl = self.lineLabels[found]
                 newLbl.textColor = self.activeColor
-                newLbl.transform = CGAffineTransform(scaleX: 1.03, y: 1.03)
+                if self.centered {
+                    newLbl.font = UIFont.boldSystemFont(ofSize: self.activeSize)
+                    newLbl.transform = .identity
+                } else {
+                    newLbl.transform = CGAffineTransform(scaleX: 1.03, y: 1.03)
+                }
             }
         }
 
@@ -271,10 +366,8 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     private let pagerScrollView = UIScrollView()
     private let coverView = CoverImageView()
     private let lyricsView = DynamicLyricsView()
-    private let dot0 = UIView()
-    private let dot1 = UIView()
 
-    private let slider = UISlider()
+    private let slider = ScrubSlider()
     private let currentTimeLabel = UILabel()
     private let remainingTimeLabel = UILabel()
     private let bufferingSpinner = UIActivityIndicatorView(style: .gray)
@@ -285,10 +378,13 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     private let playPauseButton = UIButton(type: .custom)
     private let nextButton = UIButton(type: .custom)
 
-    // 音量条上方 4 键（从左到右：随机 · 循环 · AirPlay · 更多）
+    // 歌名旁：收藏 · 更多；底部一排：歌词 · AirPlay · 清单；随机与循环在清单顶部
+    private let favoriteButton = UIButton(type: .custom)
+    private let lyricsButton = UIButton(type: .custom)
+    private let queueButton = UIButton(type: .custom)
     private let shuffleButton = UIButton(type: .custom)
     private let repeatButton = UIButton(type: .custom)
-    private let routePickerView = AVRoutePickerView()
+    private let routePickerView = AirPlayRouteButton(iconSize: 24)
     private let moreButton = UIButton(type: .custom)
 
     // 音量条（原生灰色低音/高音喇叭图标 + MPVolumeView）
@@ -303,9 +399,16 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     private var queueSearchWorkItem: DispatchWorkItem?
     private var queueSearchTask: URLSessionDataTask?
 
-    // 长按拖拽调序状态
+    private var addedInSession: [String] = []
+
+    // 拖拽调序状态（松手时一次性提交）
     private var draggingIndexPath: IndexPath?
+    private var dragSourceIndexPath: IndexPath?
     private var dragSnapshot: UIView?
+    private var dragTouchY: CGFloat = 0 // 相对 tableView 可视区域
+    private var autoScrollLink: CADisplayLink?
+    private lazy var longPressDrag = UILongPressGestureRecognizer(target: self, action: #selector(handleQueueLongPress(_:)))
+    private lazy var handleDrag = UILongPressGestureRecognizer(target: self, action: #selector(handleQueueLongPress(_:)))
 
     private var isScrubbing = false
     private var isShowingLyrics = false
@@ -316,6 +419,17 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     private var lastHeaderSize: CGSize = .zero
 
     private lazy var panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+
+    // 复用待播清单 Section Header，避免每次 reloadQueue 重建容器与重挂控件
+    private let queueHeaderView = UIView()
+    private let queueHeaderLine = Theme.makeHairlineView()
+    private let queueTitleLabel = UILabel()
+    private let queueCountLabel = UILabel()
+    private let queueClearButton = UIButton(type: .system)
+    private let queuePlusButton = UIButton(type: .custom)
+    private var queueHeaderInitialized = false
+    private let currentQueueSubheaderView = UIView()
+    private let currentQueueSubheaderLabel = UILabel()
 
     private var isPadFormSheet: Bool {
         return modalPresentationStyle == .formSheet || UIDevice.current.userInterfaceIdiom == .pad
@@ -328,7 +442,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         view.backgroundColor = Theme.background
 
         if modalPresentationStyle == .custom {
-            view.layer.cornerRadius = 14
+            view.layer.cornerRadius = 12
             view.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
             view.layer.masksToBounds = true
         }
@@ -342,7 +456,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         tableView.dataSource = self
         tableView.delegate = self
         tableView.separatorStyle = .none
-        tableView.rowHeight = 56
+        tableView.rowHeight = Theme.rowDouble
         tableView.estimatedRowHeight = 0
         tableView.estimatedSectionHeaderHeight = 0
         tableView.estimatedSectionFooterHeight = 0
@@ -353,15 +467,21 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         tableView.register(QueueSearchResultCell.self, forCellReuseIdentifier: "qsearch")
         view.addSubview(tableView)
 
-        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleQueueLongPress(_:)))
-        longPress.minimumPressDuration = 0.35
-        tableView.addGestureRecognizer(longPress)
+        longPressDrag.minimumPressDuration = 0.35
+        longPressDrag.delegate = self
+        tableView.addGestureRecognizer(longPressDrag)
+        handleDrag.minimumPressDuration = 0.08
+        handleDrag.delegate = self
+        tableView.addGestureRecognizer(handleDrag)
+        tableView.panGestureRecognizer.require(toFail: handleDrag)
 
         setupNowPlayingHeader()
 
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(playbackChanged), name: .mmPlaybackChanged, object: nil)
         nc.addObserver(self, selector: #selector(progressTick), name: .mmProgressTick, object: nil)
+        nc.addObserver(self, selector: #selector(updateFavoriteButton), name: .mmFavoritesChanged, object: nil)
+        if !FavoritesStore.shared.isLoaded { FavoritesStore.shared.refresh() }
 
         refreshAll(animateScale: false)
     }
@@ -377,11 +497,12 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         nowPlayingContainer.backgroundColor = Theme.background
 
         pagerScrollView.isPagingEnabled = true
+        pagerScrollView.isScrollEnabled = false
         pagerScrollView.showsHorizontalScrollIndicator = false
-        pagerScrollView.bounces = true
+        pagerScrollView.bounces = false
         pagerScrollView.delegate = self
 
-        // 播放时专辑封面无阴影（贴合截图 1，同时减少 GPU 合成开销）
+        // 零离屏渲染：圆角与 0.5pt 极细描边已在后台位图预绘，A7/A8 弹簧缩放 60 FPS 无掉帧
         coverView.contentMode = .scaleAspectFill
         coverView.layer.shadowOpacity = 0
 
@@ -393,22 +514,17 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         pagerScrollView.addSubview(lyricsView)
         nowPlayingContainer.addSubview(pagerScrollView)
 
-        for (i, d) in [dot0, dot1].enumerated() {
-            d.layer.cornerRadius = 3
-            d.backgroundColor = i == 0 ? UIColor(white: 0, alpha: 0.42) : UIColor(white: 0, alpha: 0.14)
-            nowPlayingContainer.addSubview(d)
-        }
-
         // 进度条（小圆灰点 + 灰轨）
         slider.minimumTrackTintColor = Theme.secondaryText
-        slider.maximumTrackTintColor = Theme.separator
+        slider.maximumTrackTintColor = Theme.track
         slider.setThumbImage(makeSmallDotThumb(), for: .normal)
         slider.minimumValue = 0
         slider.maximumValue = 1
         slider.addTarget(self, action: #selector(sliderChanged(_:)), for: .valueChanged)
         slider.addTarget(self, action: #selector(sliderTouchDown), for: .touchDown)
-        slider.addTarget(self, action: #selector(sliderTouchUpInside), for: .touchUpInside)
-        slider.addTarget(self, action: #selector(sliderTouchUpOutside), for: .touchUpOutside)
+        slider.addTarget(self, action: #selector(sliderCommit), for: [.touchUpInside, .touchUpOutside])
+        slider.addTarget(self, action: #selector(sliderCancel), for: .touchCancel)
+        slider.accessibilityLabel = "播放进度"
 
         currentTimeLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         currentTimeLabel.textColor = Theme.secondaryText
@@ -423,14 +539,14 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         bufferingSpinner.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
 
         // 标题黑粗 + 歌手与专辑粉红（参考截图 1）
-        titleLabel.font = UIFont.boldSystemFont(ofSize: 21)
+        titleLabel.font = UIFont.boldSystemFont(ofSize: 22)
         titleLabel.textColor = Theme.primaryText
-        titleLabel.textAlignment = .center
+        titleLabel.textAlignment = .left
         titleLabel.lineBreakMode = .byTruncatingTail
 
         subtitleLabel.font = UIFont.systemFont(ofSize: 17)
-        subtitleLabel.textColor = Theme.accent
-        subtitleLabel.textAlignment = .center
+        subtitleLabel.textColor = Theme.secondaryText
+        subtitleLabel.textAlignment = .left
         subtitleLabel.lineBreakMode = .byTruncatingTail
 
         // 主控三键（纯黑双三角 + 播放/暂停）
@@ -444,20 +560,38 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         prevButton.setImage(IconFactory.image(.prevDouble, size: 38), for: .normal)
         nextButton.setImage(IconFactory.image(.nextDouble, size: 38), for: .normal)
 
-        // 音量条上方 4 键：随机 · 循环 · AirPlay · 更多
-        shuffleButton.tintColor = Theme.secondaryText
-        shuffleButton.addTarget(self, action: #selector(shuffleTapped), for: .touchUpInside)
+        prevButton.accessibilityLabel = "上一首"
+        nextButton.accessibilityLabel = "下一首"
 
-        repeatButton.tintColor = Theme.secondaryText
+        shuffleButton.tintColor = Theme.iconSecondary
+        shuffleButton.addTarget(self, action: #selector(shuffleTapped), for: .touchUpInside)
+        shuffleButton.accessibilityLabel = "随机播放"
+        repeatButton.accessibilityLabel = "循环播放"
+        shuffleButton.layer.cornerRadius = Theme.cardRadius
+        repeatButton.layer.cornerRadius = Theme.cardRadius
+
+        favoriteButton.addTarget(self, action: #selector(favoriteTapped), for: .touchUpInside)
+        lyricsButton.setImage(IconFactory.image(.lyrics, size: 24), for: .normal)
+        lyricsButton.tintColor = Theme.iconSecondary
+        lyricsButton.accessibilityLabel = "歌词"
+        lyricsButton.addTarget(self, action: #selector(lyricsTapped), for: .touchUpInside)
+        queueButton.setImage(IconFactory.image(.queue, size: 24), for: .normal)
+        queueButton.tintColor = Theme.iconSecondary
+        queueButton.accessibilityLabel = "待播清单"
+        queueButton.addTarget(self, action: #selector(queueTapped), for: .touchUpInside)
+
+        repeatButton.tintColor = Theme.iconSecondary
         repeatButton.addTarget(self, action: #selector(repeatTapped), for: .touchUpInside)
 
-        // 直接使用原生 AVRoutePickerView（iOS 11+ 自带清晰 AirPlay 图标），避免叠两层图标发糊
-        routePickerView.tintColor = Theme.accent
-        routePickerView.activeTintColor = Theme.accent
+        // 统一视觉尺寸与线宽的 AirPlay 按钮（内部由原生 AVRoutePickerView 触发路由面板）
+        routePickerView.updateRouteAppearance()
 
         moreButton.setImage(IconFactory.image(.moreDots, size: 22), for: .normal)
         moreButton.tintColor = Theme.accent
+        moreButton.backgroundColor = .clear
+        moreButton.layer.cornerRadius = 0
         moreButton.addTarget(self, action: #selector(moreTapped), for: .touchUpInside)
+        moreButton.accessibilityLabel = "更多操作"
 
         // 音量条（原生灰色低音/高音矢量图标 + MPVolumeView）
         volLowIcon.image = IconFactory.image(.volLow, size: 16)
@@ -474,14 +608,14 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
 
         for v in [slider, currentTimeLabel, remainingTimeLabel, bufferingSpinner, titleLabel, subtitleLabel,
                   prevButton, playPauseButton, nextButton,
-                  shuffleButton, repeatButton, routePickerView, moreButton,
+                  favoriteButton, lyricsButton, routePickerView, queueButton, moreButton,
                   volLowIcon, volumeView, volHighIcon] {
             nowPlayingContainer.addSubview(v)
         }
 
         // 待播清单「+」搜索框
         queueSearchBar.delegate = self
-        queueSearchBar.placeholder = "搜索曲库，点击置顶添加到待播清单"
+        queueSearchBar.placeholder = "搜索歌曲，可连续添加多首"
         queueSearchBar.searchBarStyle = .minimal
         queueSearchBar.setBackgroundImage(UIImage(), for: .any, barMetrics: .default)
         queueSearchBar.tintColor = Theme.accent
@@ -517,6 +651,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         AudioEngine.shared.setProgressFrequency(.normal)
+        if draggingIndexPath != nil { finishDrag(commit: false) }
         if isBeingDismissed || navigationController?.isBeingDismissed == true {
             coverView.cancelLoad()
             coverView.image = nil
@@ -532,83 +667,93 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         let bottomSafe = view.safeAreaInsets.bottom
 
         // 卡片本身已由 SheetPresentationController 放置在状态栏下方，grabber 直接从卡片顶部 6pt 开始
-        let grabberH: CGFloat = 28
-        grabberView.frame = CGRect(x: 0, y: 6, width: w, height: grabberH)
+        let grabberH: CGFloat = 32
+        grabberView.frame = CGRect(x: 0, y: 4, width: w, height: grabberH)
 
         let tableY = grabberView.frame.maxY
         let tableH = max(0, h - tableY)
         tableView.frame = CGRect(x: 0, y: tableY, width: w, height: tableH)
 
-        let headerSize = CGSize(width: w, height: max(480, tableH - bottomSafe))
+        let headerSize = CGSize(width: w, height: max(480, tableH))
         if headerSize != lastHeaderSize {
             lastHeaderSize = headerSize
             nowPlayingContainer.frame = CGRect(origin: .zero, size: headerSize)
-            layoutNowPlayingHeader(width: headerSize.width, height: headerSize.height)
+            layoutNowPlayingHeader(width: headerSize.width, height: headerSize.height, bottomSafe: bottomSafe)
             tableView.tableHeaderView = nowPlayingContainer
         }
     }
 
-    private func layoutNowPlayingHeader(width w: CGFloat, height h: CGFloat) {
+    private func layoutNowPlayingHeader(width w: CGFloat, height h: CGFloat, bottomSafe: CGFloat) {
+        let utilH: CGFloat = 44
+        let utilY = h - bottomSafe - 6 - utilH
         let volH: CGFloat = 28
-        let volY = h - 12 - volH
-        let utilH: CGFloat = 40
-        let utilY = volY - 10 - utilH
+        let volY = utilY - 8 - volH
         let transH: CGFloat = 64
-        let transY = utilY - 10 - transH
-        let subY = transY - 10 - 22
-        let titleY = subY - 4 - 26
-        let timeY = titleY - 12 - 16
+        let transY = volY - 12 - transH
+        let timeY = transY - 10 - 16
         let sliderH: CGFloat = 24
         let sliderY = timeY - sliderH
+        let subY = sliderY - 12 - 22
+        let titleY = subY - 4 - 28
 
-        let pagerTop: CGFloat = 4
-        let dotsY = sliderY - 12
-        let pagerH = max(170, dotsY - pagerTop - 6)
-        let coverSide = min(w - 56, min(286, pagerH - 4))
+        let pagerTop: CGFloat = 12
+        let pagerBottom = titleY - 18
+        let pagerH = max(170, pagerBottom - pagerTop)
+        let coverSide = min(w - 48, min(296, pagerH))
 
         pagerScrollView.frame = CGRect(x: 0, y: pagerTop, width: w, height: pagerH)
         pagerScrollView.contentSize = CGSize(width: w * 2, height: pagerH)
 
-        // 保留当前缩放在赋值 frame 时不失真
+        // 保留当前缩放在赋值 frame 时不失真；去掉分页圆点后封面居中略下沉，上下留白均衡
         let savedTransform = coverView.transform
         coverView.transform = .identity
-        coverView.frame = CGRect(x: (w - coverSide) / 2, y: (pagerH - coverSide) / 2, width: coverSide, height: coverSide)
+        let coverY = round((pagerH - coverSide) * 0.58)
+        coverView.frame = CGRect(x: (w - coverSide) / 2, y: coverY, width: coverSide, height: coverSide)
         coverView.transform = savedTransform
 
         lyricsView.frame = CGRect(x: w + 16, y: 0, width: max(0, w - 32), height: pagerH)
-
-        dot0.frame = CGRect(x: w / 2 - 8, y: dotsY, width: 6, height: 6)
-        dot1.frame = CGRect(x: w / 2 + 2, y: dotsY, width: 6, height: 6)
 
         slider.frame = CGRect(x: 24, y: sliderY, width: max(0, w - 48), height: sliderH)
         currentTimeLabel.frame = CGRect(x: 24, y: timeY, width: 80, height: 16)
         remainingTimeLabel.frame = CGRect(x: w - 104, y: timeY, width: 80, height: 16)
         bufferingSpinner.center = CGPoint(x: w / 2, y: timeY + 8)
 
-        titleLabel.frame = CGRect(x: 20, y: titleY, width: max(0, w - 40), height: 26)
-        subtitleLabel.frame = CGRect(x: 20, y: subY, width: max(0, w - 40), height: 22)
+        let sideY = titleY + 4
+        moreButton.frame = CGRect(x: w - 14 - 44, y: sideY, width: 44, height: 44)
+        favoriteButton.frame = CGRect(x: moreButton.frame.minX - 44, y: sideY, width: 44, height: 44)
+        let textW = max(0, favoriteButton.frame.minX - 8 - 24)
+        titleLabel.frame = CGRect(x: 24, y: titleY, width: textW, height: 28)
+        subtitleLabel.frame = CGRect(x: 24, y: subY, width: textW, height: 22)
 
         let midY = transY + transH / 2
         playPauseButton.frame = CGRect(x: w / 2 - 32, y: midY - 32, width: 64, height: 64)
         prevButton.frame = CGRect(x: w / 2 - 96 - 28, y: midY - 28, width: 56, height: 56)
         nextButton.frame = CGRect(x: w / 2 + 96 - 28, y: midY - 28, width: 56, height: 56)
 
-        // 音量条上方 4 键均分（随机 · 循环 · AirPlay · 更多），居中 36×36 清晰图标
-        let slotW = (w - 48) / 4
+        // 底部一排：歌词 · AirPlay · 清单（严格三等分全槽位可点）
+        let slotW = (w - 48) / 3
         let baseX: CGFloat = 24
-        shuffleButton.frame = CGRect(x: baseX, y: utilY, width: slotW, height: utilH)
-        repeatButton.frame = CGRect(x: baseX + slotW, y: utilY, width: slotW, height: utilH)
-        let airplayCenterX = baseX + slotW * 2.5
-        routePickerView.frame = CGRect(x: airplayCenterX - 18, y: utilY + (utilH - 36) / 2, width: 36, height: 36)
-        moreButton.frame = CGRect(x: baseX + slotW * 3, y: utilY, width: slotW, height: utilH)
+        lyricsButton.frame = CGRect(x: baseX, y: utilY, width: slotW, height: utilH)
+        routePickerView.frame = CGRect(x: baseX + slotW, y: utilY, width: slotW, height: utilH)
+        queueButton.frame = CGRect(x: baseX + slotW * 2, y: utilY, width: slotW, height: utilH)
 
         // 音量条 + 两端灰色喇叭矢量图标
         volLowIcon.frame = CGRect(x: 24, y: volY + (volH - 16) / 2, width: 16, height: 16)
         volHighIcon.frame = CGRect(x: w - 24 - 18, y: volY + (volH - 18) / 2, width: 18, height: 18)
-        volumeView.frame = CGRect(x: 48, y: volY + 2, width: max(0, w - 96), height: volH)
+        volumeView.frame = CGRect(x: 48, y: volY, width: max(0, w - 96), height: volH)
     }
 
     // MARK: 横向封面 <-> 动态歌词翻页
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === tableView else { return }
+        let atQueue = scrollView.contentOffset.y >= nowPlayingContainer.bounds.height * 0.5
+        queueButton.tintColor = atQueue ? Theme.accent : Theme.iconSecondary
+        queueButton.accessibilityTraits = atQueue ? [.button, .selected] : .button
+        if scrollView.contentOffset.y <= 1.0 && tableView.contentInset.bottom > 0 {
+            tableView.contentInset.bottom = 0
+        }
+    }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         if scrollView === pagerScrollView { updatePagerPage() }
@@ -623,9 +768,13 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         let page = Int(round(pagerScrollView.contentOffset.x / w))
         let showing = (page == 1)
         guard showing != isShowingLyrics else { return }
+        applyLyricsState(showing)
+    }
+
+    private func applyLyricsState(_ showing: Bool) {
         isShowingLyrics = showing
-        dot0.backgroundColor = showing ? UIColor(white: 0, alpha: 0.14) : UIColor(white: 0, alpha: 0.42)
-        dot1.backgroundColor = showing ? UIColor(white: 0, alpha: 0.42) : UIColor(white: 0, alpha: 0.14)
+        lyricsButton.tintColor = showing ? Theme.accent : Theme.iconSecondary
+        lyricsButton.accessibilityTraits = showing ? [.button, .selected] : .button
         AudioEngine.shared.setProgressFrequency(showing ? .lyrics : .sheet)
         if showing {
             lyricsView.loadIfNeeded(for: AudioEngine.shared.currentSong)
@@ -637,7 +786,28 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
 
     @objc private func playbackChanged() {
         refreshAll(animateScale: true)
+        if draggingIndexPath != nil {
+            // 拖动中自动切歌等外部变化：放弃本次拖动
+            finishDrag(commit: false)
+        }
+        reloadQueue()
+    }
+
+    /// 重建分组头会把搜索框移出层级，刷新后恢复键盘焦点
+    private func reloadQueue() {
+        let editing = queueSearchBar.isFirstResponder
         tableView.reloadData()
+        if editing && isAddingToQueue {
+            tableView.layoutIfNeeded()
+            queueSearchBar.becomeFirstResponder()
+        }
+    }
+
+    @objc private func updateFavoriteButton() {
+        let on = AudioEngine.shared.currentSong.map { FavoritesStore.shared.contains($0.id) } ?? false
+        favoriteButton.setImage(IconFactory.image(on ? .heart : .heartOutline, size: 24), for: .normal)
+        favoriteButton.tintColor = on ? Theme.accent : Theme.iconSecondary
+        favoriteButton.accessibilityLabel = on ? "取消喜欢" : "喜欢"
     }
 
     @objc private func progressTick() {
@@ -653,11 +823,13 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         titleLabel.text = song?.title ?? "未在播放"
         let subParts = [song?.artist, song?.album].compactMap { $0 }.filter { !$0.isEmpty }
         subtitleLabel.text = subParts.joined(separator: " — ")
+        updateFavoriteButton()
 
         if song?.id != lastSongID {
             lastSongID = song?.id
+            addedInSession = []
             if let s = song {
-                coverView.setCover(coverArtID: s.coverArt, pixelSize: 520, radius: 10, serverSize: 520)
+                coverView.setCover(coverArtID: s.coverArt, pixelSize: 520, radius: Theme.cardRadius, serverSize: 520)
                 if isShowingLyrics {
                     lyricsView.loadIfNeeded(for: s)
                 }
@@ -676,19 +848,28 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         if playing != lastRenderedPlaying {
             lastRenderedPlaying = playing
             playPauseButton.setImage(IconFactory.image(playing ? .pause : .play, size: 46), for: .normal)
+            playPauseButton.accessibilityLabel = playing ? "暂停" : "播放"
             applyCoverScale(animated: animateScale)
         }
 
         if engine.isShuffle != lastShuffleState {
             lastShuffleState = engine.isShuffle
-            shuffleButton.tintColor = engine.isShuffle ? Theme.accent : Theme.secondaryText
-            shuffleButton.setImage(IconFactory.image(.shuffle, size: 22), for: .normal)
+            shuffleButton.tintColor = engine.isShuffle ? Theme.accent : Theme.iconSecondary
+            shuffleButton.setImage(IconFactory.image(.shuffle, size: 20), for: .normal)
+            shuffleButton.backgroundColor = engine.isShuffle ? Theme.accentSoft : Theme.buttonBackground
+            shuffleButton.accessibilityValue = engine.isShuffle ? "已开启" : "已关闭"
         }
 
         if engine.repeatMode != lastRepeatMode {
             lastRepeatMode = engine.repeatMode
-            repeatButton.tintColor = engine.repeatMode == .off ? Theme.secondaryText : Theme.accent
-            repeatButton.setImage(IconFactory.image(engine.repeatMode == .one ? .repeatOne : .repeatAll, size: 22), for: .normal)
+            repeatButton.tintColor = engine.repeatMode == .off ? Theme.iconSecondary : Theme.accent
+            repeatButton.setImage(IconFactory.image(engine.repeatMode == .one ? .repeatOne : .repeatAll, size: 20), for: .normal)
+            repeatButton.backgroundColor = engine.repeatMode == .off ? Theme.buttonBackground : Theme.accentSoft
+            switch engine.repeatMode {
+            case .off: repeatButton.accessibilityValue = "已关闭"
+            case .all: repeatButton.accessibilityValue = "列表循环"
+            case .one: repeatButton.accessibilityValue = "单曲循环"
+            }
         }
 
         updateProgressUI()
@@ -743,44 +924,36 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
 
     @objc private func moreTapped() {
         guard let song = AudioEngine.shared.currentSong else { return }
-        let sheet = MoreActionSheetController(song: song)
-        sheet.modalPresentationStyle = .overCurrentContext
-        sheet.modalTransitionStyle = .crossDissolve
-        sheet.onShare = { [weak self] s in
-            let text = [s.title, s.artist, s.album].compactMap { $0 }.joined(separator: " - ")
-            let av = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-            if let pop = av.popoverPresentationController, let self = self {
-                pop.sourceView = self.moreButton
-                pop.sourceRect = self.moreButton.bounds
-            }
-            self?.present(av, animated: true, completion: nil)
-        }
-        sheet.onAddToPlaylist = { [weak self] s in
-            self?.presentPlaylistPicker(for: s)
-        }
-        present(sheet, animated: true, completion: nil)
+        SongActions.presentMenu(for: song, fromPlayer: true, showAlbumLink: true)
     }
 
-    private func presentPlaylistPicker(for song: Song) {
-        _ = SubsonicAPI.shared.getPlaylists { [weak self] result in
-            guard let self = self else { return }
-            let alert = UIAlertController(title: "添加到歌单", message: nil, preferredStyle: .actionSheet)
-            if case .success(let lists) = result, !lists.isEmpty {
-                for pl in lists {
-                    alert.addAction(UIAlertAction(title: pl.name, style: .default) { _ in
-                        SubsonicAPI.shared.addSongToPlaylist(playlistID: pl.id, songID: song.id) { _ in }
-                    })
-                }
-            } else {
-                alert.message = "暂无可用云端歌单"
-            }
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
-            if let pop = alert.popoverPresentationController {
-                pop.sourceView = self.moreButton
-                pop.sourceRect = self.moreButton.bounds
-            }
-            self.present(alert, animated: true, completion: nil)
+    @objc private func favoriteTapped() {
+        guard let song = AudioEngine.shared.currentSong else { return }
+        Haptic.light()
+        SongActions.toggleFavorite(song)
+    }
+
+    @objc private func lyricsTapped() {
+        let show = !isShowingLyrics
+        pagerScrollView.setContentOffset(CGPoint(x: show ? pagerScrollView.bounds.width : 0, y: 0), animated: true)
+        applyLyricsState(show)
+    }
+
+    @objc private func queueTapped() {
+        if tableView.contentOffset.y >= nowPlayingContainer.bounds.height * 0.5 {
+            tableView.setContentOffset(.zero, animated: true)
+        } else {
+            scrollToQueue()
         }
+    }
+
+    /// 清单较短时补足底部留白，保证清单标题能滚到顶部
+    private func scrollToQueue() {
+        tableView.layoutIfNeeded()
+        let target = nowPlayingContainer.bounds.height
+        let needed = target + tableView.bounds.height - tableView.contentSize.height
+        tableView.contentInset.bottom = max(0, needed)
+        tableView.setContentOffset(CGPoint(x: 0, y: target), animated: true)
     }
 
     @objc private func sliderTouchDown() { isScrubbing = true }
@@ -790,9 +963,12 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         let dur = AudioEngine.shared.duration
         currentTimeLabel.text = mmFormatTime(val)
         remainingTimeLabel.text = "-" + mmFormatTime(max(0, dur - val))
+        // VoiceOver 调节不会产生触摸事件，直接生效
+        if !isScrubbing && UIAccessibility.isVoiceOverRunning { AudioEngine.shared.seek(to: val) }
     }
 
-    @objc private func sliderTouchUpInside() {
+    @objc private func sliderCommit() {
+        guard isScrubbing else { return }
         isScrubbing = false
         let val = TimeInterval(slider.value)
         AudioEngine.shared.seek(to: val)
@@ -800,15 +976,22 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         updateProgressUI()
     }
 
-    @objc private func sliderTouchUpOutside() {
+    @objc private func sliderCancel() {
         isScrubbing = false
         updateProgressUI()
     }
 
     // MARK: 上滑「待播清单」UITableView（支持点击即播、左滑删除、长按调序、+ 搜索置顶）
 
+    @objc private func clearQueueTapped() {
+        Haptic.light()
+        AudioEngine.shared.clearUpNext()
+        Toast.show("已清空待播清单")
+    }
+
     @objc private func toggleQueueSearch() {
         isAddingToQueue.toggle()
+        addedInSession = []
         if !isAddingToQueue {
             queueSearchWorkItem?.cancel()
             queueSearchTask?.cancel()
@@ -818,8 +1001,7 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         }
         tableView.reloadData()
         if isAddingToQueue {
-            let y = max(0, nowPlayingContainer.bounds.height - 20)
-            tableView.setContentOffset(CGPoint(x: 0, y: y), animated: true)
+            scrollToQueue()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 self?.queueSearchBar.becomeFirstResponder()
             }
@@ -844,60 +1026,92 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let w = max(320, tableView.bounds.width)
-        let container = UIView(frame: CGRect(x: 0, y: 0, width: w, height: section == 0 && isAddingToQueue ? 96 : 46))
-        container.backgroundColor = Theme.background
-
         if section == 0 {
-            let topLine = Theme.makeHairlineView()
-            topLine.frame = CGRect(x: 16, y: 0, width: w - 32, height: Theme.hairline)
-            container.addSubview(topLine)
+            if !queueHeaderInitialized {
+                queueHeaderInitialized = true
+                queueHeaderView.autoresizingMask = [.flexibleWidth]
+                queueHeaderView.backgroundColor = Theme.background
 
-            let title = UILabel(frame: CGRect(x: 20, y: 10, width: 120, height: 26))
-            title.text = "待播清单"
-            title.font = UIFont.boldSystemFont(ofSize: 18)
-            title.textColor = Theme.primaryText
-            container.addSubview(title)
+                queueTitleLabel.text = "待播清单"
+                queueTitleLabel.font = UIFont.boldSystemFont(ofSize: 20)
+                queueTitleLabel.textColor = Theme.primaryText
 
-            let countLbl = UILabel(frame: CGRect(x: 104, y: 14, width: 120, height: 20))
-            countLbl.text = "\(AudioEngine.shared.upNextSongs.count) 首"
-            countLbl.font = UIFont.systemFont(ofSize: 12)
-            countLbl.textColor = Theme.secondaryText
-            container.addSubview(countLbl)
+                queueCountLabel.font = UIFont.systemFont(ofSize: 13)
+                queueCountLabel.textColor = Theme.secondaryText
 
-            let plusBtn = UIButton(type: .custom)
-            plusBtn.frame = CGRect(x: w - 20 - 30, y: 8, width: 30, height: 30)
-            plusBtn.backgroundColor = Theme.buttonBackground
-            plusBtn.layer.cornerRadius = 15
-            plusBtn.tintColor = Theme.accent
-            if isAddingToQueue {
-                plusBtn.setTitle("×", for: .normal)
-                plusBtn.setTitleColor(Theme.accent, for: .normal)
-                plusBtn.titleLabel?.font = UIFont.systemFont(ofSize: 20, weight: .medium)
-            } else {
-                plusBtn.setImage(IconFactory.image(.plus, size: 16), for: .normal)
+                queueClearButton.setTitle("清空", for: .normal)
+                queueClearButton.setTitleColor(Theme.accent, for: .normal)
+                queueClearButton.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+                queueClearButton.addTarget(self, action: #selector(clearQueueTapped), for: .touchUpInside)
+
+                queuePlusButton.backgroundColor = Theme.buttonBackground
+                queuePlusButton.layer.cornerRadius = 15
+                queuePlusButton.tintColor = Theme.accent
+                queuePlusButton.addTarget(self, action: #selector(toggleQueueSearch), for: .touchUpInside)
+
+                queueHeaderView.addSubview(queueHeaderLine)
+                queueHeaderView.addSubview(queueTitleLabel)
+                queueHeaderView.addSubview(queueCountLabel)
+                queueHeaderView.addSubview(queueClearButton)
+                queueHeaderView.addSubview(shuffleButton)
+                queueHeaderView.addSubview(repeatButton)
+                queueHeaderView.addSubview(queuePlusButton)
+                queueHeaderView.addSubview(queueSearchBar)
             }
-            plusBtn.addTarget(self, action: #selector(toggleQueueSearch), for: .touchUpInside)
-            container.addSubview(plusBtn)
 
+            let h: CGFloat = isAddingToQueue ? 96 : 46
+            queueHeaderView.frame = CGRect(x: 0, y: 0, width: w, height: h)
+            queueHeaderLine.frame = CGRect(x: 16, y: 0, width: w - 32, height: Theme.hairline)
+            queueTitleLabel.frame = CGRect(x: 16, y: 10, width: 92, height: 26)
+
+            let upNextCount = AudioEngine.shared.upNextSongs.count
+            queueCountLabel.text = "\(upNextCount) 首"
+            queueCountLabel.frame = CGRect(x: 112, y: 14, width: max(0, w - 112 - 196), height: 20)
+
+            queueClearButton.isHidden = upNextCount == 0
+            queueClearButton.frame = CGRect(x: w - 190, y: 7, width: 42, height: 32)
+
+            shuffleButton.frame = CGRect(x: w - 142, y: 7, width: 40, height: 32)
+            repeatButton.frame = CGRect(x: w - 98, y: 7, width: 40, height: 32)
+
+            queuePlusButton.accessibilityLabel = isAddingToQueue ? "关闭添加" : "添加歌曲到待播清单"
+            queuePlusButton.frame = CGRect(x: w - 16 - 30, y: 8, width: 30, height: 30)
+            if isAddingToQueue {
+                queuePlusButton.setImage(nil, for: .normal)
+                queuePlusButton.setTitle("×", for: .normal)
+                queuePlusButton.setTitleColor(Theme.accent, for: .normal)
+                queuePlusButton.titleLabel?.font = UIFont.systemFont(ofSize: 20, weight: .medium)
+            } else {
+                queuePlusButton.setTitle(nil, for: .normal)
+                queuePlusButton.setImage(IconFactory.image(.plus, size: 16), for: .normal)
+            }
+
+            queueSearchBar.isHidden = !isAddingToQueue
             if isAddingToQueue {
                 queueSearchBar.frame = CGRect(x: 12, y: 44, width: w - 24, height: 44)
-                container.addSubview(queueSearchBar)
             }
+            return queueHeaderView
         } else {
-            let lbl = UILabel(frame: CGRect(x: 20, y: 12, width: w - 40, height: 22))
-            lbl.text = "当前待播队列"
-            lbl.font = UIFont.boldSystemFont(ofSize: 13)
-            lbl.textColor = Theme.secondaryText
-            container.addSubview(lbl)
+            if currentQueueSubheaderLabel.superview == nil {
+                currentQueueSubheaderView.autoresizingMask = [.flexibleWidth]
+                currentQueueSubheaderView.backgroundColor = Theme.background
+                currentQueueSubheaderLabel.text = "当前待播队列"
+                currentQueueSubheaderLabel.font = UIFont.boldSystemFont(ofSize: 13)
+                currentQueueSubheaderLabel.textColor = Theme.secondaryText
+                currentQueueSubheaderView.addSubview(currentQueueSubheaderLabel)
+            }
+            currentQueueSubheaderView.frame = CGRect(x: 0, y: 0, width: w, height: 46)
+            currentQueueSubheaderLabel.frame = CGRect(x: 20, y: 12, width: w - 40, height: 22)
+            return currentQueueSubheaderView
         }
-        return container
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         if isAddingToQueue && indexPath.section == 0 {
             let cell = tableView.dequeueReusableCell(withIdentifier: "qsearch", for: indexPath) as! QueueSearchResultCell
             let song = queueSearchResults[indexPath.row]
-            cell.configure(song: song, showSeparator: indexPath.row < queueSearchResults.count - 1)
+            cell.configure(song: song, showSeparator: indexPath.row < queueSearchResults.count - 1,
+                           added: addedInSession.contains(song.id))
             return cell
         }
         let cell = tableView.dequeueReusableCell(withIdentifier: "upnext", for: indexPath) as! UpNextSongCell
@@ -912,13 +1126,16 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         if isAddingToQueue && indexPath.section == 0 {
             guard queueSearchResults.indices.contains(indexPath.row) else { return }
             let song = queueSearchResults[indexPath.row]
-            // 默认添加到待播清单最上面（当前播放曲目之后）
-            AudioEngine.shared.playNextInQueue(song)
-            isAddingToQueue = false
-            queueSearchBar.text = ""
-            queueSearchBar.resignFirstResponder()
-            queueSearchResults = []
-            tableView.reloadData()
+            // 加到当前曲目之后，并按本次点选顺序排列；搜索保持打开以便连续添加
+            guard !addedInSession.contains(song.id) else {
+                Toast.show("这首歌刚刚已添加")
+                return
+            }
+            let offset = addedInSession.count
+            addedInSession.append(song.id)
+            Haptic.light()
+            AudioEngine.shared.insertUpNext(song, at: offset)
+            Toast.show("已加入待播清单")
             return
         }
         // 点击待播清单歌曲：立刻转为当前播放歌曲并开始播放，平滑滚回顶部
@@ -936,48 +1153,101 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         return UISwipeActionsConfiguration(actions: [del])
     }
 
-    // MARK: 长按待播清单歌曲拖拽调整顺序
+    // MARK: 待播清单拖拽调序（按住手柄直接拖，或长按整行）
+
+    private func isOnHandle(_ point: CGPoint) -> Bool {
+        return point.x >= tableView.bounds.width - 64
+    }
 
     @objc private func handleQueueLongPress(_ gr: UILongPressGestureRecognizer) {
         let upNextSection = isAddingToQueue ? 1 : 0
         let loc = gr.location(in: tableView)
+        dragTouchY = loc.y - tableView.contentOffset.y
 
         switch gr.state {
         case .began:
-            guard let ip = tableView.indexPathForRow(at: loc), ip.section == upNextSection,
-                  let cell = tableView.cellForRow(at: ip) else { return }
+            guard draggingIndexPath == nil,
+                  let ip = tableView.indexPathForRow(at: loc), ip.section == upNextSection,
+                  let cell = tableView.cellForRow(at: ip),
+                  let snap = cell.snapshotView(afterScreenUpdates: false) else { return }
             Haptic.light()
             draggingIndexPath = ip
-            if let snap = cell.snapshotView(afterScreenUpdates: false) {
-                snap.frame = cell.frame
-                snap.alpha = 0.94
-                snap.layer.shadowColor = UIColor.black.cgColor
-                snap.layer.shadowOpacity = 0.14
-                snap.layer.shadowRadius = 6
-                snap.layer.shadowOffset = CGSize(width: 0, height: 3)
-                tableView.addSubview(snap)
-                dragSnapshot = snap
-                UIView.animate(withDuration: 0.18) {
-                    snap.transform = CGAffineTransform(scaleX: 1.02, y: 1.02)
-                    cell.alpha = 0.0
-                }
+            dragSourceIndexPath = ip
+            snap.frame = cell.frame
+            snap.alpha = 0.94
+            snap.layer.shadowColor = UIColor.black.cgColor
+            snap.layer.shadowOpacity = 0.14
+            snap.layer.shadowRadius = 6
+            snap.layer.shadowOffset = CGSize(width: 0, height: 3)
+            tableView.addSubview(snap)
+            dragSnapshot = snap
+            UIView.animate(withDuration: 0.18) {
+                snap.transform = CGAffineTransform(scaleX: 1.02, y: 1.02)
+                cell.alpha = 0.0
             }
+            let link = CADisplayLink(target: self, selector: #selector(autoScrollStep))
+            link.add(to: .main, forMode: .common)
+            autoScrollLink = link
         case .changed:
-            guard let snap = dragSnapshot, let srcIP = draggingIndexPath else { return }
-            snap.center = CGPoint(x: snap.center.x, y: loc.y)
-            if let dstIP = tableView.indexPathForRow(at: loc),
-               dstIP.section == upNextSection, dstIP != srcIP {
-                AudioEngine.shared.moveUpNextItem(from: srcIP.row, to: dstIP.row)
-                tableView.moveRow(at: srcIP, to: dstIP)
-                draggingIndexPath = dstIP
-            }
+            updateDrag()
+        case .ended:
+            finishDrag(commit: true)
         default:
-            if let ip = draggingIndexPath, let cell = tableView.cellForRow(at: ip) {
-                cell.alpha = 1.0
-            }
-            dragSnapshot?.removeFromSuperview()
-            dragSnapshot = nil
-            draggingIndexPath = nil
+            finishDrag(commit: false)
+        }
+    }
+
+    private func updateDrag() {
+        guard let snap = dragSnapshot, let srcIP = draggingIndexPath else { return }
+        let y = tableView.contentOffset.y + dragTouchY
+        snap.center = CGPoint(x: snap.center.x, y: y)
+        let count = AudioEngine.shared.upNextSongs.count
+        guard count > 0 else { return }
+        let firstY = tableView.rectForRow(at: IndexPath(row: 0, section: srcIP.section)).minY
+        let rowH = tableView.rowHeight > 0 ? tableView.rowHeight : Theme.rowDouble
+        let row = max(0, min(count - 1, Int(floor((y - firstY) / rowH))))
+        if row != srcIP.row {
+            let dst = IndexPath(row: row, section: srcIP.section)
+            draggingIndexPath = dst
+            tableView.moveRow(at: srcIP, to: dst)
+            if let snapView = dragSnapshot { tableView.bringSubviewToFront(snapView) }
+        }
+    }
+
+    @objc private func autoScrollStep() {
+        let edge: CGFloat = 90
+        let h = tableView.bounds.height
+        var speed: CGFloat = 0
+        if dragTouchY < edge {
+            speed = -10 * min(1, (edge - dragTouchY) / edge)
+        } else if dragTouchY > h - edge {
+            speed = 10 * min(1, (dragTouchY - (h - edge)) / edge)
+        }
+        guard speed != 0 else { return }
+        let maxY = max(0, tableView.contentSize.height + tableView.contentInset.bottom - h)
+        let minY = min(tableView.contentOffset.y, nowPlayingContainer.bounds.height)
+        let y = max(minY, min(maxY, tableView.contentOffset.y + speed))
+        guard y != tableView.contentOffset.y else { return }
+        tableView.contentOffset.y = y
+        updateDrag()
+    }
+
+    private func finishDrag(commit: Bool) {
+        autoScrollLink?.invalidate()
+        autoScrollLink = nil
+        guard let dst = draggingIndexPath, let src = dragSourceIndexPath else { return }
+        draggingIndexPath = nil
+        dragSourceIndexPath = nil
+        dragSnapshot?.removeFromSuperview()
+        dragSnapshot = nil
+        for cell in tableView.visibleCells {
+            cell.layer.removeAllAnimations()
+            cell.alpha = 1
+        }
+        if commit && src != dst {
+            AudioEngine.shared.moveUpNextItem(from: src.row, to: dst.row)
+        } else {
+            reloadQueue()
         }
     }
 
@@ -989,16 +1259,27 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
             queueSearchResults = []
-            tableView.reloadData()
+            reloadQueue()
             return
         }
+        scheduleQueueSearch()
+    }
+
+    private func scheduleQueueSearch() {
         let work = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, self.isAddingToQueue else { return }
+            if self.queueSearchBar.mmIsComposing { self.scheduleQueueSearch(); return }
+            let q = (self.queueSearchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !q.isEmpty else { return }
             self.queueSearchTask = SubsonicAPI.shared.search(query: q, artistCount: 0, albumCount: 0, songCount: 20) { [weak self] result in
-                guard let self = self else { return }
-                if case .success(let r) = result {
+                guard let self = self, self.isAddingToQueue else { return }
+                switch result {
+                case .success(let r):
                     self.queueSearchResults = r.songs
-                    self.tableView.reloadData()
+                    self.reloadQueue()
+                    if r.songs.isEmpty { Toast.show("没有找到相关歌曲") }
+                case .failure:
+                    Toast.show("搜索失败") { [weak self] in self?.scheduleQueueSearch() }
                 }
             }
         }
@@ -1013,17 +1294,27 @@ final class PlayerSheetController: UIViewController, UIGestureRecognizerDelegate
     // MARK: 下拉关闭手势（仅顶部或表在最顶部时生效，过程中顶部 ∨ 箭头平滑变直线）
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === handleDrag || gestureRecognizer === longPressDrag {
+            let p = touch.location(in: tableView)
+            guard let ip = tableView.indexPathForRow(at: p), ip.section == (isAddingToQueue ? 1 : 0) else { return false }
+            return isOnHandle(p) == (gestureRecognizer === handleDrag)
+        }
         if touch.view is UISlider { return false }
         return true
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        if draggingIndexPath != nil { return false }
         let v = pan.velocity(in: view)
         // 只响应向下拉，且当表在顶部（或直接按住顶部 grabber）时才触发下拉关闭
         guard v.y > 0, abs(v.y) > abs(v.x) else { return false }
         let loc = pan.location(in: view)
         if loc.y <= grabberView.frame.maxY + 12 { return true }
+        if isShowingLyrics && lyricsView.canScrollUp {
+            let lyricLoc = pan.location(in: lyricsView)
+            if lyricsView.bounds.contains(lyricLoc) { return false }
+        }
         return tableView.contentOffset.y <= 1.0
     }
 
@@ -1073,13 +1364,13 @@ private final class UpNextSongCell: UITableViewCell {
         selectedBackgroundView = UIView()
         selectedBackgroundView?.backgroundColor = UIColor(white: 0.96, alpha: 1.0)
 
-        titleLabel.font = UIFont.systemFont(ofSize: 15, weight: .medium)
+        titleLabel.font = UIFont.systemFont(ofSize: 16)
         titleLabel.textColor = Theme.primaryText
         titleLabel.backgroundColor = .white
         titleLabel.isOpaque = true
         titleLabel.lineBreakMode = .byTruncatingTail
 
-        artistLabel.font = UIFont.systemFont(ofSize: 12)
+        artistLabel.font = UIFont.systemFont(ofSize: 13)
         artistLabel.textColor = Theme.secondaryText
         artistLabel.backgroundColor = .white
         artistLabel.isOpaque = true
@@ -1099,7 +1390,7 @@ private final class UpNextSongCell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(song: Song, showSeparator: Bool) {
-        coverView.setCover(coverArtID: song.coverArt, pixelSize: 88, radius: 0, serverSize: 150)
+        coverView.setCover(coverArtID: song.coverArt, pixelSize: 88, radius: Theme.thumbRadius, serverSize: 150)
         titleLabel.text = song.title
         artistLabel.text = [song.artist, song.album].compactMap { $0 }.joined(separator: " · ")
         bottomLine.isHidden = !showSeparator
@@ -1120,6 +1411,7 @@ private final class UpNextSongCell: UITableViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         coverView.cancelLoad()
+        alpha = 1
     }
 }
 
@@ -1140,11 +1432,11 @@ private final class QueueSearchResultCell: UITableViewCell {
         artistLabel.font = UIFont.systemFont(ofSize: 12)
         artistLabel.textColor = Theme.secondaryText
 
-        badgeLabel.text = "+ 置顶"
+        badgeLabel.text = "+ 添加"
         badgeLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
         badgeLabel.textColor = Theme.accent
         badgeLabel.textAlignment = .center
-        badgeLabel.backgroundColor = Theme.accent.withAlphaComponent(0.10)
+        badgeLabel.backgroundColor = Theme.accentSoft
         badgeLabel.layer.cornerRadius = 11
         badgeLabel.layer.masksToBounds = true
 
@@ -1157,11 +1449,14 @@ private final class QueueSearchResultCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(song: Song, showSeparator: Bool) {
-        coverView.setCover(coverArtID: song.coverArt, pixelSize: 88, radius: 0, serverSize: 150)
+    func configure(song: Song, showSeparator: Bool, added: Bool) {
+        coverView.setCover(coverArtID: song.coverArt, pixelSize: 88, radius: Theme.thumbRadius, serverSize: 150)
         titleLabel.text = song.title
         artistLabel.text = [song.artist, song.album].compactMap { $0 }.joined(separator: " · ")
         bottomLine.isHidden = !showSeparator
+        badgeLabel.text = added ? "已添加" : "+ 添加"
+        badgeLabel.textColor = added ? Theme.secondaryText : Theme.accent
+        badgeLabel.backgroundColor = added ? Theme.separator : Theme.accentSoft
     }
 
     override func layoutSubviews() {
@@ -1182,16 +1477,229 @@ private final class QueueSearchResultCell: UITableViewCell {
     }
 }
 
-// MARK: - 截图 2 样式「更多」动作卡片（顶部歌曲信息 + 红色动作列表 + 红心/斜杠心双键 + 独立取消）
+// MARK: - 扩大触摸区域的进度条（按在轨道任意位置都能开始拖动）
+
+final class ScrubSlider: UISlider {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        return bounds.insetBy(dx: -16, dy: -12).contains(point)
+    }
+
+    private var manualStart: (x: CGFloat, value: Float)?
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        manualStart = nil
+        if !super.beginTracking(touch, with: event) {
+            manualStart = (touch.location(in: self).x, value)
+        }
+        return true
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        guard let start = manualStart else { return super.continueTracking(touch, with: event) }
+        let span = maximumValue - minimumValue
+        let delta = Float((touch.location(in: self).x - start.x) / max(1, bounds.width)) * span
+        setValue(start.value + delta, animated: false)
+        sendActions(for: .valueChanged)
+        return true
+    }
+}
+
+// MARK: - 歌曲通用操作（播放页、曲目列表、搜索结果共用）
+
+enum SongActions {
+    private static var presenter: UIViewController? {
+        var top = Toast.mainWindow?.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
+    }
+
+    static func presentMenu(for song: Song, fromPlayer: Bool, showAlbumLink: Bool) {
+        guard let host = presenter, !(host is MoreActionSheetController) else { return }
+        host.view.window?.endEditing(true)
+        let sheet = MoreActionSheetController(song: song, fromPlayer: fromPlayer, showAlbumLink: showAlbumLink)
+        sheet.modalPresentationStyle = .overFullScreen
+        sheet.modalTransitionStyle = .crossDissolve
+        host.present(sheet, animated: true, completion: nil)
+    }
+
+    static func playNext(_ song: Song) {
+        let hadQueue = AudioEngine.shared.currentSong != nil
+        AudioEngine.shared.playNextInQueue(song)
+        if hadQueue { Toast.show("已加入下一首") }
+    }
+
+    static func addToEnd(_ song: Song) {
+        let hadQueue = AudioEngine.shared.currentSong != nil
+        AudioEngine.shared.addToQueueEnd(song)
+        if hadQueue { Toast.show("已添加到队尾") }
+    }
+
+    static func toggleFavorite(_ song: Song) {
+        let store = FavoritesStore.shared
+        guard store.isLoaded else {
+            // 状态未知时先同步，避免把已收藏的歌误判
+            store.refresh { error in
+                if error != nil {
+                    Toast.show("收藏状态获取失败") { toggleFavorite(song) }
+                } else {
+                    setFavorite(song, !store.contains(song.id))
+                }
+            }
+            return
+        }
+        setFavorite(song, !store.contains(song.id))
+    }
+
+    private static func setFavorite(_ song: Song, _ on: Bool) {
+        FavoritesStore.shared.set(song.id, starred: on) { error in
+            if error != nil {
+                Toast.show(on ? "收藏失败" : "取消收藏失败") { setFavorite(song, on) }
+            } else {
+                Toast.show(on ? "已添加到“我喜欢”" : "已取消喜欢")
+            }
+        }
+    }
+
+    static func openAlbum(_ song: Song) {
+        SubsonicAPI.shared.getSongLinks(id: song.id) { result in
+            switch result {
+            case .failure:
+                Toast.show("专辑信息获取失败") { openAlbum(song) }
+            case .success(let links):
+                guard let id = links.albumID, !id.isEmpty else { Toast.show("没有找到对应的专辑"); return }
+                let album = Album(id: id, name: song.album ?? "专辑", artist: song.artist, coverArt: song.coverArt, songCount: nil, year: nil)
+                MainContainerController.current?.openDetail(SongListViewController(album: album))
+            }
+        }
+    }
+
+    static func openArtist(_ song: Song) {
+        SubsonicAPI.shared.getSongLinks(id: song.id) { result in
+            switch result {
+            case .failure:
+                Toast.show("艺人信息获取失败") { openArtist(song) }
+            case .success(let links):
+                guard let id = links.artistID, !id.isEmpty else { Toast.show("没有找到对应的艺人"); return }
+                SubsonicAPI.shared.getArtist(id: id) { res in
+                    let artist = (try? res.get()) ?? Artist(id: id, name: song.artist ?? "", albumCount: nil, coverArt: nil)
+                    let vc = LibraryViewController(mode: .artistAlbums(artist))
+                    vc.navigationItem.largeTitleDisplayMode = .never
+                    MainContainerController.current?.openDetail(vc)
+                }
+            }
+        }
+    }
+
+    static func share(_ song: Song) {
+        guard let host = presenter else { return }
+        let text = [song.title, song.artist, song.album].compactMap { $0 }.joined(separator: " - ")
+        let av = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        anchor(av, in: host)
+        host.present(av, animated: true, completion: nil)
+    }
+
+    static func choosePlaylist(for song: Song) {
+        _ = SubsonicAPI.shared.getPlaylists { result in
+            switch result {
+            case .failure:
+                Toast.show("歌单加载失败") { choosePlaylist(for: song) }
+            case .success(let lists):
+                guard let host = presenter else { return }
+                let alert = UIAlertController(title: "添加到歌单", message: nil, preferredStyle: .actionSheet)
+                alert.addAction(UIAlertAction(title: "＋ 新建歌单并添加…", style: .default) { _ in
+                    promptCreatePlaylist(initialSong: song)
+                })
+                for pl in lists {
+                    alert.addAction(UIAlertAction(title: pl.name, style: .default) { _ in add(song, to: pl) })
+                }
+                alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+                anchor(alert, in: host)
+                host.present(alert, animated: true, completion: nil)
+            }
+        }
+    }
+
+    private static func promptCreatePlaylist(initialSong: Song) {
+        guard let host = presenter else { return }
+        let alert = UIAlertController(title: "新建歌单", message: "创建后将自动加入“\(initialSong.title)”", preferredStyle: .alert)
+        alert.addTextField { f in
+            f.placeholder = "输入歌单名称"
+            f.returnKeyType = .done
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        alert.addAction(UIAlertAction(title: "创建并添加", style: .default) { _ in
+            let name = (alert.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return }
+            SubsonicAPI.shared.createPlaylist(name: name, songID: initialSong.id) { res in
+                switch res {
+                case .success: Toast.show("已创建并添加到“\(name)”")
+                case .failure: Toast.show("创建歌单失败")
+                }
+            }
+        })
+        host.present(alert, animated: true, completion: nil)
+    }
+
+    static func presentSleepTimer() {
+        guard let host = presenter else { return }
+        let summary = AudioEngine.shared.sleepTimerSummary
+        let sheet = UIAlertController(title: "睡眠定时", message: summary, preferredStyle: .actionSheet)
+        for mins in [15, 30, 45, 60] {
+            sheet.addAction(UIAlertAction(title: "\(mins) 分钟后暂停", style: .default) { _ in
+                AudioEngine.shared.setSleepTimer(minutes: mins)
+                Toast.show("\(mins) 分钟后暂停播放")
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "播完当前歌曲后暂停", style: .default) { _ in
+            AudioEngine.shared.setSleepAfterCurrentTrack()
+            Toast.show("播完当前歌曲后暂停")
+        })
+        if summary != nil {
+            sheet.addAction(UIAlertAction(title: "关闭睡眠定时", style: .destructive) { _ in
+                AudioEngine.shared.setSleepTimer(minutes: nil)
+                Toast.show("已关闭睡眠定时")
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        anchor(sheet, in: host)
+        host.present(sheet, animated: true, completion: nil)
+    }
+
+    private static func add(_ song: Song, to pl: Playlist) {
+        SubsonicAPI.shared.addSongToPlaylist(playlistID: pl.id, songID: song.id) { result in
+            if case .failure = result {
+                Toast.show("添加到歌单失败") { add(song, to: pl) }
+            } else {
+                Toast.show("已添加到“\(pl.name)”")
+            }
+        }
+    }
+
+    private static func anchor(_ vc: UIViewController, in host: UIViewController) {
+        guard let pop = vc.popoverPresentationController else { return }
+        pop.sourceView = host.view
+        pop.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
+        pop.permittedArrowDirections = []
+    }
+}
+
+// MARK: - 歌曲操作菜单（顶部信息可前往专辑）
+
+private final class MenuRow: UIControl {
+    var handler: (() -> Void)?
+    override var isHighlighted: Bool {
+        didSet { backgroundColor = isHighlighted ? UIColor(white: 0, alpha: 0.06) : .clear }
+    }
+}
 
 private final class MoreActionSheetController: UIViewController {
-    var onShare: ((Song) -> Void)?
-    var onAddToPlaylist: ((Song) -> Void)?
-
     private let song: Song
+    private let fromPlayer: Bool
+    private let showAlbumLink: Bool
     private let dimView = UIView()
     private let cardView = UIView()
     private let cancelButton = UIButton(type: .custom)
+    private let headerControl = MenuRow()
 
     private let coverView = CoverImageView()
     private let songTitleLabel = UILabel()
@@ -1199,14 +1707,12 @@ private final class MoreActionSheetController: UIViewController {
     private let songAlbumLabel = UILabel()
     private let chevronView = UIImageView()
 
-    private var actionRows: [UIControl] = []
-    private let heartTopLine = Theme.makeHairlineView()
-    private let likeButton = UIButton(type: .custom)
-    private let dislikeButton = UIButton(type: .custom)
-    private let splitLine = Theme.makeHairlineView()
+    private var actionRows: [MenuRow] = []
 
-    init(song: Song) {
+    init(song: Song, fromPlayer: Bool, showAlbumLink: Bool) {
         self.song = song
+        self.fromPlayer = fromPlayer
+        self.showAlbumLink = showAlbumLink && !(song.album ?? "").isEmpty
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -1215,18 +1721,20 @@ private final class MoreActionSheetController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        view.accessibilityViewIsModal = true
 
         dimView.backgroundColor = UIColor(white: 0, alpha: 0.36)
         dimView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dismissSelf)))
         view.addSubview(dimView)
 
         cardView.backgroundColor = UIColor(red: 0xF2 / 255.0, green: 0xF2 / 255.0, blue: 0xF7 / 255.0, alpha: 0.98)
-        cardView.layer.cornerRadius = 14
+        cardView.layer.cornerRadius = 12
         cardView.layer.masksToBounds = true
         view.addSubview(cardView)
 
-        // 头部歌曲信息
+        let s = song
         coverView.setCover(coverArtID: song.coverArt, pixelSize: 120, radius: 6, serverSize: 150)
+        coverView.isUserInteractionEnabled = false
         songTitleLabel.text = song.title
         songTitleLabel.font = UIFont.boldSystemFont(ofSize: 16)
         songTitleLabel.textColor = Theme.primaryText
@@ -1238,40 +1746,40 @@ private final class MoreActionSheetController: UIViewController {
         songAlbumLabel.textColor = Theme.secondaryText
         chevronView.image = IconFactory.image(.chevron, size: 14)
         chevronView.tintColor = Theme.chevronGray
+        chevronView.isHidden = !showAlbumLink
 
-        for v in [coverView, songTitleLabel, songArtistLabel, songAlbumLabel, chevronView] {
-            cardView.addSubview(v)
+        headerControl.isUserInteractionEnabled = showAlbumLink
+        headerControl.handler = { SongActions.openAlbum(s) }
+        headerControl.addTarget(self, action: #selector(rowTapped(_:)), for: .touchUpInside)
+        headerControl.isAccessibilityElement = true
+        headerControl.accessibilityLabel = [song.title, song.artist, song.album].compactMap { $0 }.joined(separator: "，")
+        if showAlbumLink {
+            headerControl.accessibilityTraits = .button
+            headerControl.accessibilityHint = "前往专辑"
+        }
+        cardView.addSubview(headerControl)
+        for v in [coverView, songTitleLabel, songArtistLabel, songAlbumLabel, chevronView] as [UIView] {
+            headerControl.addSubview(v)
         }
 
-        // 操作列表（与截图 2 一致：左红字 + 右红图标）
-        let items: [(String, IconFactory.Kind, Selector)] = [
-            ("下一首播放", .playNext, #selector(playNextTapped)),
-            ("添加到歌单...", .addPlaylist, #selector(addToPlaylistTapped)),
-            ("分享歌曲...", .share, #selector(shareTapped))
-        ]
-        for (title, icon, sel) in items {
-            let row = makeActionRow(title: title, icon: icon, action: sel)
-            actionRows.append(row)
-            cardView.addSubview(row)
+        if !fromPlayer {
+            let liked = FavoritesStore.shared.contains(song.id)
+            addRow(liked ? "取消喜欢" : "喜欢", liked ? .heart : .heartOutline) { SongActions.toggleFavorite(s) }
+            addRow("下一首播放", .playNext) { SongActions.playNext(s) }
+            addRow("添加到队尾", .addToEnd) { SongActions.addToEnd(s) }
         }
+        addRow("添加到歌单…", .addPlaylist) { SongActions.choosePlaylist(for: s) }
+        if fromPlayer {
+            let sleepTitle = AudioEngine.shared.sleepTimerSummary.map { "睡眠定时（\($0)）" } ?? "睡眠定时…"
+            addRow(sleepTitle, .clock) { SongActions.presentSleepTimer() }
+        }
+        if !(song.artist ?? "").isEmpty {
+            addRow("前往艺人", .person) { SongActions.openArtist(s) }
+        }
+        addRow("分享歌曲…", .share) { SongActions.share(s) }
 
-        // 底部双列：喜欢 / 不喜欢（对应 Navidrome /rest/star & /rest/unstar）
-        likeButton.setImage(IconFactory.image(.heart, size: 24), for: .normal)
-        likeButton.tintColor = Theme.accent
-        likeButton.addTarget(self, action: #selector(likeTapped), for: .touchUpInside)
-
-        dislikeButton.setImage(IconFactory.image(.heartSlash, size: 24), for: .normal)
-        dislikeButton.tintColor = Theme.accent
-        dislikeButton.addTarget(self, action: #selector(dislikeTapped), for: .touchUpInside)
-
-        cardView.addSubview(heartTopLine)
-        cardView.addSubview(likeButton)
-        cardView.addSubview(dislikeButton)
-        cardView.addSubview(splitLine)
-
-        // 底部独立圆角「取消」按钮
         cancelButton.backgroundColor = .white
-        cancelButton.layer.cornerRadius = 14
+        cancelButton.layer.cornerRadius = 12
         cancelButton.setTitle("取消", for: .normal)
         cancelButton.setTitleColor(Theme.accent, for: .normal)
         cancelButton.titleLabel?.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
@@ -1279,10 +1787,13 @@ private final class MoreActionSheetController: UIViewController {
         view.addSubview(cancelButton)
     }
 
-    private func makeActionRow(title: String, icon: IconFactory.Kind, action: Selector) -> UIControl {
-        let row = UIControl()
-        row.backgroundColor = .clear
-        row.addTarget(self, action: action, for: .touchUpInside)
+    private func addRow(_ title: String, _ icon: IconFactory.Kind, _ handler: @escaping () -> Void) {
+        let row = MenuRow()
+        row.handler = handler
+        row.addTarget(self, action: #selector(rowTapped(_:)), for: .touchUpInside)
+        row.isAccessibilityElement = true
+        row.accessibilityLabel = title
+        row.accessibilityTraits = .button
 
         let topLine = Theme.makeHairlineView()
         topLine.tag = 100
@@ -1291,18 +1802,17 @@ private final class MoreActionSheetController: UIViewController {
         lbl.font = UIFont.systemFont(ofSize: 17)
         lbl.textColor = Theme.accent
         lbl.tag = 101
-        lbl.isUserInteractionEnabled = false
 
         let iv = UIImageView(image: IconFactory.image(icon, size: 22))
         iv.tintColor = Theme.accent
         iv.contentMode = .scaleAspectFit
         iv.tag = 102
-        iv.isUserInteractionEnabled = false
 
         row.addSubview(topLine)
         row.addSubview(lbl)
         row.addSubview(iv)
-        return row
+        actionRows.append(row)
+        cardView.addSubview(row)
     }
 
     override func viewDidLayoutSubviews() {
@@ -1315,18 +1825,18 @@ private final class MoreActionSheetController: UIViewController {
         let cardX = (w - cardW) / 2
         let cancelH: CGFloat = 54
         let headerH: CGFloat = 86
-        let rowH: CGFloat = 54
-        let heartH: CGFloat = 54
-        let cardH = headerH + CGFloat(actionRows.count) * rowH + heartH
+        let rowH: CGFloat = actionRows.count > 4 ? 50 : 54
+        let cardH = headerH + CGFloat(actionRows.count) * rowH
 
         let cancelY = h - bottomSafe - 10 - cancelH
         cancelButton.frame = CGRect(x: cardX, y: cancelY, width: cardW, height: cancelH)
         cardView.frame = CGRect(x: cardX, y: cancelY - 8 - cardH, width: cardW, height: cardH)
 
+        headerControl.frame = CGRect(x: 0, y: 0, width: cardW, height: headerH)
         coverView.frame = CGRect(x: 14, y: 14, width: 58, height: 58)
         chevronView.frame = CGRect(x: cardW - 26, y: 36, width: 12, height: 14)
         let tx: CGFloat = 84
-        let tw = max(0, chevronView.frame.minX - 8 - tx)
+        let tw = max(0, (chevronView.isHidden ? (cardW - 14) : (chevronView.frame.minX - 8)) - tx)
         songTitleLabel.frame = CGRect(x: tx, y: 14, width: tw, height: 20)
         songArtistLabel.frame = CGRect(x: tx, y: 35, width: tw, height: 19)
         songAlbumLabel.frame = CGRect(x: tx, y: 55, width: tw, height: 18)
@@ -1339,43 +1849,18 @@ private final class MoreActionSheetController: UIViewController {
             row.viewWithTag(102)?.frame = CGRect(x: cardW - 16 - 24, y: (rowH - 24) / 2, width: 24, height: 24)
             y += rowH
         }
+    }
 
-        heartTopLine.frame = CGRect(x: 0, y: y, width: cardW, height: Theme.hairline)
-
-        likeButton.frame = CGRect(x: 0, y: y, width: cardW / 2, height: heartH)
-        dislikeButton.frame = CGRect(x: cardW / 2, y: y, width: cardW / 2, height: heartH)
-        splitLine.frame = CGRect(x: cardW / 2, y: y, width: Theme.hairline, height: heartH)
+    override func accessibilityPerformEscape() -> Bool {
+        dismissSelf()
+        return true
     }
 
     @objc private func dismissSelf() { dismiss(animated: true, completion: nil) }
 
-    @objc private func playNextTapped() {
-        AudioEngine.shared.playNextInQueue(song)
-        dismiss(animated: true, completion: nil)
-    }
-
-    @objc private func addToPlaylistTapped() {
-        let cb = onAddToPlaylist
-        let s = song
-        dismiss(animated: true) { cb?(s) }
-    }
-
-    @objc private func shareTapped() {
-        let cb = onShare
-        let s = song
-        dismiss(animated: true) { cb?(s) }
-    }
-
-    @objc private func likeTapped() {
-        Haptic.light()
-        SubsonicAPI.shared.star(songID: song.id, starred: true) { _ in }
-        dismiss(animated: true, completion: nil)
-    }
-
-    @objc private func dislikeTapped() {
-        Haptic.light()
-        SubsonicAPI.shared.star(songID: song.id, starred: false) { _ in }
-        dismiss(animated: true, completion: nil)
+    @objc private func rowTapped(_ row: MenuRow) {
+        let handler = row.handler
+        dismiss(animated: true) { handler?() }
     }
 }
 

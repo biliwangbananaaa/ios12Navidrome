@@ -38,7 +38,7 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
         ("我喜欢", .heart, .favorites),
         ("艺人", .person, .artists),
         ("专辑", .album, .albums),
-        ("歌曲", .musicNote, .songs)
+        ("随机歌曲", .shuffle, .songs)
     ]
 
     override func viewDidLoad() {
@@ -46,9 +46,10 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
         view.backgroundColor = Theme.sidebarBackground
 
         headerBar.backgroundColor = Theme.sidebarBackground
-        headerTitleLabel.text = "资料库"
+        headerTitleLabel.text = "MiniMusic"
         headerTitleLabel.font = UIFont.boldSystemFont(ofSize: 22)
         headerTitleLabel.textColor = Theme.primaryText
+        headerTitleLabel.accessibilityTraits = .header
         profileNameLabel.font = UIFont.systemFont(ofSize: 12)
         profileNameLabel.textColor = Theme.secondaryText
         profileNameLabel.textAlignment = .right
@@ -83,11 +84,12 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
         tableView.estimatedSectionHeaderHeight = 0
         tableView.estimatedSectionFooterHeight = 0
         tableView.showsVerticalScrollIndicator = true
+        tableView.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: CGFloat.leastNonzeroMagnitude))
         tableView.tableFooterView = UIView(frame: .zero)
         tableView.register(SidebarRowCell.self, forCellReuseIdentifier: "row")
 
         let refresh = UIRefreshControl()
-        refresh.tintColor = Theme.secondaryText
+        refresh.tintColor = Theme.accent
         refresh.addTarget(self, action: #selector(pullToRefresh), for: .valueChanged)
         tableView.refreshControl = refresh
 
@@ -95,8 +97,14 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
 
         NotificationCenter.default.addObserver(self, selector: #selector(serverConfigChanged),
                                                name: .mmServerConfigChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(playlistsChanged),
+                                               name: .mmPlaylistsChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(profileChanged),
                                                name: .mmProfileChanged, object: nil)
+    }
+
+    @objc private func playlistsChanged() {
+        loadPlaylists()
     }
 
     @objc private func profileChanged() {
@@ -127,7 +135,7 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
 
         let searchY = headerBar.frame.maxY
         searchContainer.frame = CGRect(x: 0, y: searchY, width: w, height: 48)
-        searchBar.frame = CGRect(x: 6, y: 2, width: w - 12, height: 44)
+        searchBar.frame = CGRect(x: 8, y: 2, width: w - 16, height: 44)
         searchBottomLine.frame = CGRect(x: 0, y: 48 - Theme.hairline, width: w, height: Theme.hairline)
 
         let tableY = searchContainer.frame.maxY
@@ -144,6 +152,7 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
             if case .success(let list) = result {
                 self.playlists = list
                 self.tableView.reloadSections(IndexSet(integer: 1), with: .none)
+                self.select(self.currentSelection, notify: false)
             }
         }
     }
@@ -202,12 +211,44 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let container = UIView()
         container.backgroundColor = Theme.sidebarBackground
-        let label = UILabel(frame: CGRect(x: 18, y: 8, width: 250, height: 22))
+        let w = tableView.bounds.width
+        let label = UILabel(frame: CGRect(x: 16, y: 8, width: max(0, w - 64), height: 22))
+        label.autoresizingMask = [.flexibleWidth]
         label.text = section == 0 ? "资料库" : "歌单"
-        label.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+        label.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
         label.textColor = Theme.secondaryText
         container.addSubview(label)
+        if section == 1 {
+            let addBtn = UIButton(type: .custom)
+            addBtn.frame = CGRect(x: w - 40, y: 2, width: 32, height: 32)
+            addBtn.autoresizingMask = [.flexibleLeftMargin]
+            addBtn.setImage(IconFactory.image(.plus, size: 16), for: .normal)
+            addBtn.tintColor = Theme.accent
+            addBtn.accessibilityLabel = "新建歌单"
+            addBtn.addTarget(self, action: #selector(createPlaylistTapped), for: .touchUpInside)
+            container.addSubview(addBtn)
+        }
         return container
+    }
+
+    @objc private func createPlaylistTapped() {
+        let alert = UIAlertController(title: "新建歌单", message: nil, preferredStyle: .alert)
+        alert.addTextField { f in
+            f.placeholder = "输入歌单名称"
+            f.returnKeyType = .done
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        alert.addAction(UIAlertAction(title: "创建", style: .default) { _ in
+            let name = (alert.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return }
+            SubsonicAPI.shared.createPlaylist(name: name) { res in
+                switch res {
+                case .success: Toast.show("已创建歌单“\(name)”")
+                case .failure: Toast.show("创建歌单失败")
+                }
+            }
+        })
+        present(alert, animated: true, completion: nil)
     }
 
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
@@ -222,17 +263,19 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath) as! SidebarRowCell
         if indexPath.section == 0 {
             let item = libraryItems[indexPath.row]
-            cell.configure(title: item.title, icon: item.icon, coverID: nil)
-            cell.isSelected = (currentSelection == item.sel)
+            cell.configure(title: item.title, icon: item.icon, coverID: nil, interactive: true)
         } else if playlists.isEmpty {
-            cell.configure(title: SubsonicAPI.shared.isConfigured ? "暂无歌单" : "请先在设置中连接服务器", icon: .playlist, coverID: nil)
-            cell.isSelected = false
+            cell.configure(title: SubsonicAPI.shared.isConfigured ? "暂无歌单" : "请先在设置中连接服务器", icon: .playlist, coverID: nil, interactive: false)
         } else {
             let pl = playlists[indexPath.row]
-            cell.configure(title: pl.name, icon: .playlist, coverID: pl.coverArt)
-            cell.isSelected = currentSelection == SidebarSelection.playlist(pl)
+            cell.configure(title: pl.name, icon: .playlist, coverID: pl.coverArt, interactive: true)
         }
         return cell
+    }
+
+    func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        if indexPath.section == 1 && playlists.isEmpty { return nil }
+        return indexPath
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -268,8 +311,17 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
             onSearch?("")
             return
         }
+        scheduleSearch()
+    }
+
+    func focusSearch() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.searchBar.becomeFirstResponder() }
+    }
+
+    private func scheduleSearch() {
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
+            if self.searchBar.mmIsComposing { self.scheduleSearch(); return }
             let q = self.searchBar.text ?? ""
             self.tableView.indexPathsForSelectedRows?.forEach { self.tableView.deselectRow(at: $0, animated: false) }
             self.onSearch?(q)
@@ -281,6 +333,7 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
     func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
         searchWorkItem?.cancel()
         searchBar.resignFirstResponder()
+        RecentSearchStore.add(searchBar.text ?? "")
         onSearch?(searchBar.text ?? "")
     }
 
@@ -296,16 +349,22 @@ final class iPadSidebarController: UIViewController, UITableViewDelegate, UITabl
 // MARK: - 边栏行单元格（手算 frame，选中态浅红底 + 红字）
 
 private final class SidebarRowCell: UITableViewCell {
+    private let pillBg = UIView()
     private let iconView = UIImageView()
     private let thumbView = CoverImageView()
     private let titleLabel = UILabel()
     private var hasThumb = false
+    private var isInteractiveRow = true
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
         backgroundColor = .clear
         contentView.backgroundColor = .clear
+
+        pillBg.layer.cornerRadius = 8
+        pillBg.backgroundColor = .clear
+        contentView.addSubview(pillBg)
 
         iconView.contentMode = .scaleAspectFit
         iconView.tintColor = Theme.accent
@@ -314,7 +373,7 @@ private final class SidebarRowCell: UITableViewCell {
         thumbView.isHidden = true
         contentView.addSubview(thumbView)
 
-        titleLabel.font = UIFont.systemFont(ofSize: 15)
+        titleLabel.font = UIFont.systemFont(ofSize: 16)
         titleLabel.textColor = Theme.primaryText
         titleLabel.lineBreakMode = .byTruncatingTail
         contentView.addSubview(titleLabel)
@@ -322,19 +381,21 @@ private final class SidebarRowCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(title: String, icon: IconFactory.Kind, coverID: String?) {
+    func configure(title: String, icon: IconFactory.Kind, coverID: String?, interactive: Bool = true) {
         titleLabel.text = title
+        isInteractiveRow = interactive
         hasThumb = (coverID != nil)
         if let cid = coverID {
             iconView.isHidden = true
             thumbView.isHidden = false
-            // 列表缩略图：88px 下采样 + 直角方形（规范 3.4）
-            thumbView.setCover(coverArtID: cid, pixelSize: 88, radius: 0, serverSize: 150)
+            // 列表缩略图：88px 下采样 + 4pt 预绘圆角（规范 3.4）
+            thumbView.setCover(coverArtID: cid, pixelSize: 88, radius: Theme.thumbRadius, serverSize: 150)
         } else {
             thumbView.cancelLoad()
             thumbView.isHidden = true
             iconView.isHidden = false
             iconView.image = IconFactory.image(icon, size: 22)
+            iconView.tintColor = interactive ? Theme.accent : Theme.iconSecondary
         }
         updateAppearance(isHighlighted: isHighlighted)
         setNeedsLayout()
@@ -351,27 +412,37 @@ private final class SidebarRowCell: UITableViewCell {
     }
 
     private func updateAppearance(isHighlighted: Bool) {
+        if !isInteractiveRow {
+            pillBg.backgroundColor = .clear
+            titleLabel.textColor = Theme.secondaryText
+            titleLabel.font = UIFont.systemFont(ofSize: 16)
+            return
+        }
         if isSelected {
-            contentView.backgroundColor = UIColor(red: 0xFA / 255.0, green: 0x2D / 255.0, blue: 0x48 / 255.0, alpha: 0.10)
+            pillBg.backgroundColor = Theme.accentSoft
             titleLabel.textColor = Theme.accent
+            titleLabel.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
         } else if isHighlighted {
-            contentView.backgroundColor = UIColor(white: 0.92, alpha: 1.0)
+            pillBg.backgroundColor = UIColor(white: 0.90, alpha: 1.0)
             titleLabel.textColor = Theme.primaryText
+            titleLabel.font = UIFont.systemFont(ofSize: 16)
         } else {
-            contentView.backgroundColor = .clear
+            pillBg.backgroundColor = .clear
             titleLabel.textColor = Theme.primaryText
+            titleLabel.font = UIFont.systemFont(ofSize: 16)
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let h = bounds.height, w = bounds.width
+        pillBg.frame = CGRect(x: 10, y: 2, width: max(0, w - 20), height: max(0, h - 4))
         if hasThumb {
-            thumbView.frame = CGRect(x: 16, y: (h - 28) / 2, width: 28, height: 28)
+            thumbView.frame = CGRect(x: 18, y: (h - 28) / 2, width: 28, height: 28)
         } else {
-            iconView.frame = CGRect(x: 16, y: (h - 22) / 2, width: 22, height: 22)
+            iconView.frame = CGRect(x: 21, y: (h - 22) / 2, width: 22, height: 22)
         }
-        titleLabel.frame = CGRect(x: 50, y: 0, width: max(0, w - 50 - 14), height: h)
+        titleLabel.frame = CGRect(x: 56, y: 0, width: max(0, w - 56 - 18), height: h)
     }
 
     override func prepareForReuse() {

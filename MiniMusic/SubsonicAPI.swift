@@ -1,5 +1,6 @@
 import Foundation
 import CommonCrypto
+import Security
 
 // MARK: - 全局通知名（纯 Foundation，无 UIKit 依赖）
 
@@ -8,6 +9,9 @@ extension Notification.Name {
     static let mmProgressTick = Notification.Name("MiniMusic.ProgressTick")
     static let mmServerConfigChanged = Notification.Name("MiniMusic.ServerConfigChanged")
     static let mmProfileChanged = Notification.Name("MiniMusic.ProfileChanged")
+    static let mmFavoritesChanged = Notification.Name("MiniMusic.FavoritesChanged")
+    static let mmPlaylistsChanged = Notification.Name("MiniMusic.PlaylistsChanged")
+    static let mmPlaybackFailed = Notification.Name("MiniMusic.PlaybackFailed")
 }
 
 /// 秒数格式化（支持 1 小时以上音频）
@@ -52,6 +56,56 @@ private enum StoreKey {
     static let salt = "mm_salt"
 }
 
+/// 服务器密码存入钥匙串（首次解锁后可读，保证锁屏后台续播可用）
+private enum KeychainStore {
+    private static var baseQuery: [String: Any] {
+        return [kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "MiniMusic.server",
+                kSecAttrAccount as String: "password"]
+    }
+
+    static func read() -> String? {
+        var q = baseQuery
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    @discardableResult
+    static func write(_ value: String) -> Bool {
+        let data = Data(value.utf8)
+        let attrs: [String: Any] = [kSecValueData as String: data,
+                                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        var status = SecItemUpdate(baseQuery as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
+            var q = baseQuery
+            for (k, v) in attrs { q[k] = v }
+            status = SecItemAdd(q as CFDictionary, nil)
+        }
+        return status == errSecSuccess && read() == value
+    }
+
+    /// 写入钥匙串并清除旧的明文；仅当钥匙串不可用（如缺少签名权限的安装方式）时保留旧存储
+    static func savePassword(_ value: String) {
+        if write(value) {
+            UserDefaults.standard.removeObject(forKey: StoreKey.password)
+        } else {
+            SecItemDelete(baseQuery as CFDictionary)
+            UserDefaults.standard.set(value, forKey: StoreKey.password)
+        }
+    }
+
+    static func loadPassword() -> String {
+        if let legacy = UserDefaults.standard.string(forKey: StoreKey.password), !legacy.isEmpty {
+            savePassword(legacy)
+            return legacy
+        }
+        return read() ?? ""
+    }
+}
+
 // MARK: - 极致精简数据模型（规范 3.1：丢弃非必要字段，单 Song 仅 6 字段约 96 字节，万条 < 1.5MB）
 // 保留 flexString/flexInt 容错解码以兼容部分返回 Int 型 id 的 Subsonic 服务端。
 
@@ -86,9 +140,10 @@ struct Album: Codable, Equatable {
     let artist: String?
     let coverArt: String?
     let songCount: Int?
+    let year: Int?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, artist, coverArt, songCount
+        case id, name, artist, coverArt, songCount, year
     }
 }
 
@@ -100,6 +155,7 @@ extension Album {
         artist = c.flexString(.artist)
         coverArt = c.flexString(.coverArt)
         songCount = c.flexInt(.songCount)
+        year = c.flexInt(.year)
     }
 }
 
@@ -301,11 +357,13 @@ private struct ArtistsBody: Decodable {
 
 private struct ArtistAlbumsBody: Decodable {
     let albums: [Album]
+    let artist: Artist?
     enum RootKeys: String, CodingKey { case artist }
     enum ArtistKeys: String, CodingKey { case album }
 
     init(from decoder: Decoder) throws {
         let root = try decoder.container(keyedBy: RootKeys.self)
+        artist = try? root.decode(Artist.self, forKey: .artist)
         if let sub = try? root.nestedContainer(keyedBy: ArtistKeys.self, forKey: .artist) {
             albums = (try? sub.decodeIfPresent([Album].self, forKey: .album)) ?? []
         } else {
@@ -435,6 +493,37 @@ private struct Starred2Body: Decodable {
     }
 }
 
+private struct TopSongsBody: Decodable {
+    let songs: [Song]
+    enum RootKeys: String, CodingKey { case topSongs }
+    enum SongsKeys: String, CodingKey { case song }
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: RootKeys.self)
+        if let sub = try? root.nestedContainer(keyedBy: SongsKeys.self, forKey: .topSongs) {
+            songs = (try? sub.decodeIfPresent([Song].self, forKey: .song)) ?? []
+        } else {
+            songs = []
+        }
+    }
+}
+
+/// 歌曲所属专辑与艺人的 ID，仅在跳转时按需获取，不进入精简 Song 模型
+struct SongLinks {
+    let albumID: String?
+    let artistID: String?
+}
+
+private struct SongLinksBody: Decodable {
+    let links: SongLinks
+    enum RootKeys: String, CodingKey { case song }
+    enum LinkKeys: String, CodingKey { case albumId, artistId }
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: RootKeys.self)
+        let sub = try root.nestedContainer(keyedBy: LinkKeys.self, forKey: .song)
+        links = SongLinks(albumID: sub.flexString(.albumId), artistID: sub.flexString(.artistId))
+    }
+}
+
 // MARK: - API 错误类型
 
 enum SubsonicError: LocalizedError {
@@ -524,7 +613,7 @@ final class SubsonicAPI {
         let d = UserDefaults.standard
         serverURL = SubsonicAPI.normalizeBaseURL(d.string(forKey: StoreKey.server) ?? "")
         username = d.string(forKey: StoreKey.user) ?? ""
-        password = d.string(forKey: StoreKey.password) ?? ""
+        password = KeychainStore.loadPassword()
         token = SubsonicAPI.md5Hex(password + salt)
         quality = AudioQuality(rawValue: d.string(forKey: StoreKey.quality) ?? "") ?? .original
     }
@@ -654,7 +743,7 @@ final class SubsonicAPI {
                 let d = UserDefaults.standard
                 d.set(base, forKey: StoreKey.server)
                 d.set(user, forKey: StoreKey.user)
-                d.set(password, forKey: StoreKey.password)
+                KeychainStore.savePassword(password)
                 self.reloadCredentials()
                 NotificationCenter.default.post(name: .mmServerConfigChanged, object: nil)
                 completion(.success(resp.version ?? "1.16.1"))
@@ -710,7 +799,7 @@ final class SubsonicAPI {
     }
 
     func getPlaylists(completion: @escaping (Result<[Playlist], Error>) -> Void) -> URLSessionDataTask? {
-        return perform("/rest/getPlaylists", body: PlaylistsBody.self) { result in
+        return perform("/rest/getPlaylists", body: PlaylistsBody.self, cachePolicy: .reloadIgnoringLocalCacheData) { result in
             switch result {
             case .success(let p): completion(.success(p.playlists))
             case .failure(let e): completion(.failure(e))
@@ -720,7 +809,8 @@ final class SubsonicAPI {
 
     func getPlaylist(id: String,
                      completion: @escaping (Result<(playlist: Playlist, songs: [Song]), Error>) -> Void) -> URLSessionDataTask? {
-        return perform("/rest/getPlaylist", params: ["id": id], body: PlaylistDetailBody.self) { result in
+        return perform("/rest/getPlaylist", params: ["id": id], body: PlaylistDetailBody.self,
+                       cachePolicy: .reloadIgnoringLocalCacheData) { result in
             switch result {
             case .success(let p):
                 if let pl = p.playlist { completion(.success((pl, p.songs))) }
@@ -759,6 +849,90 @@ final class SubsonicAPI {
             case .success(let p): completion(.success(p.search))
             case .failure(let e): completion(.failure(e))
             }
+        }
+    }
+
+    /// 艺人热门歌曲：优先 getTopSongs；为空时退回搜索并按艺人名过滤；仍为空则取前几张专辑的曲目
+    func getArtistTopSongs(artist: Artist, count: Int = 50,
+                           completion: @escaping (Result<[Song], Error>) -> Void) -> URLSessionDataTask? {
+        return perform("/rest/getTopSongs", params: ["artist": artist.name, "count": String(count)],
+                       body: TopSongsBody.self) { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .success(let body) where !body.songs.isEmpty:
+                completion(.success(body.songs))
+            case .failure(let e) where !(e is SubsonicError):
+                completion(.failure(e))
+            default:
+                self.searchArtistSongs(artist: artist, count: count, completion: completion)
+            }
+        }
+    }
+
+    static func artistMatches(_ songArtist: String?, _ name: String) -> Bool {
+        guard let a = songArtist?.lowercased().trimmingCharacters(in: .whitespaces) else { return false }
+        let n = name.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return false }
+        if a == n { return true }
+        var parts = a
+        for sep in [" • ", " feat. ", " feat ", " ft. ", " & ", " / ", "/", ";", ",", "、", "，"] {
+            parts = parts.replacingOccurrences(of: sep, with: "\n")
+        }
+        return parts.components(separatedBy: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == n }
+    }
+
+    private func searchArtistSongs(artist: Artist, count: Int, completion: @escaping (Result<[Song], Error>) -> Void) {
+        _ = search(query: artist.name, artistCount: 0, albumCount: 0, songCount: 100) { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .failure(let e):
+                completion(.failure(e))
+            case .success(let r):
+                let matched = r.songs.filter { SubsonicAPI.artistMatches($0.artist, artist.name) }
+                if !matched.isEmpty {
+                    completion(.success(Array(matched.prefix(count))))
+                    return
+                }
+                _ = self.getArtistAlbums(id: artist.id) { [weak self] res in
+                    guard let self = self else { return }
+                    switch res {
+                    case .failure(let e): completion(.failure(e))
+                    case .success(let albums):
+                        self.collectAlbumSongs(Array(albums.prefix(5)), acc: [], limit: count, completion: completion)
+                    }
+                }
+            }
+        }
+    }
+
+    private func collectAlbumSongs(_ albums: [Album], acc: [Song], limit: Int,
+                                   completion: @escaping (Result<[Song], Error>) -> Void) {
+        guard let first = albums.first, acc.count < limit else {
+            completion(.success(Array(acc.prefix(limit))))
+            return
+        }
+        _ = getAlbum(id: first.id) { [weak self] res in
+            switch res {
+            case .failure(let e): completion(acc.isEmpty ? .failure(e) : .success(acc))
+            case .success(let d):
+                self?.collectAlbumSongs(Array(albums.dropFirst()), acc: acc + d.songs, limit: limit, completion: completion)
+            }
+        }
+    }
+
+    func getArtist(id: String, completion: @escaping (Result<Artist, Error>) -> Void) {
+        _ = perform("/rest/getArtist", params: ["id": id], body: ArtistAlbumsBody.self) { result in
+            switch result {
+            case .success(let p):
+                if let a = p.artist { completion(.success(a)) } else { completion(.failure(SubsonicError.badResponse)) }
+            case .failure(let e): completion(.failure(e))
+            }
+        }
+    }
+
+    func getSongLinks(id: String, completion: @escaping (Result<SongLinks, Error>) -> Void) {
+        _ = perform("/rest/getSong", params: ["id": id], body: SongLinksBody.self) { result in
+            completion(result.map { $0.links })
         }
     }
 
@@ -869,7 +1043,9 @@ final class SubsonicAPI {
         return perform("/rest/getStarred2", body: Starred2Body.self,
                        cachePolicy: .reloadIgnoringLocalCacheData) { result in
             switch result {
-            case .success(let p): completion(.success(p.songs))
+            case .success(let p):
+                FavoritesStore.shared.replace(with: p.songs.map { $0.id })
+                completion(.success(p.songs))
             case .failure(let e): completion(.failure(e))
             }
         }
@@ -891,9 +1067,135 @@ final class SubsonicAPI {
                     body: EmptyBody.self,
                     cachePolicy: .reloadIgnoringLocalCacheData) { result in
             switch result {
-            case .success: completion(.success(()))
+            case .success:
+                NotificationCenter.default.post(name: .mmPlaylistsChanged, object: nil)
+                completion(.success(()))
             case .failure(let e): completion(.failure(e))
             }
         }
+    }
+
+    func createPlaylist(name: String, songID: String? = nil, completion: @escaping (Result<Void, Error>) -> Void) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { completion(.failure(SubsonicError.badResponse)); return }
+        var params = ["name": trimmed]
+        if let sid = songID, !sid.isEmpty { params["songId"] = sid }
+        _ = perform("/rest/createPlaylist", params: params, body: EmptyBody.self,
+                    cachePolicy: .reloadIgnoringLocalCacheData) { result in
+            switch result {
+            case .success:
+                NotificationCenter.default.post(name: .mmPlaylistsChanged, object: nil)
+                completion(.success(()))
+            case .failure(let e): completion(.failure(e))
+            }
+        }
+    }
+
+    func deletePlaylist(playlistID: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        _ = perform("/rest/deletePlaylist", params: ["id": playlistID], body: EmptyBody.self,
+                    cachePolicy: .reloadIgnoringLocalCacheData) { result in
+            switch result {
+            case .success:
+                NotificationCenter.default.post(name: .mmPlaylistsChanged, object: nil)
+                completion(.success(()))
+            case .failure(let e): completion(.failure(e))
+            }
+        }
+    }
+
+    func removeSongFromPlaylist(playlistID: String, songIndex: Int, completion: @escaping (Result<Void, Error>) -> Void) {
+        _ = perform("/rest/updatePlaylist",
+                    params: ["playlistId": playlistID, "songIndexToRemove": String(songIndex)],
+                    body: EmptyBody.self,
+                    cachePolicy: .reloadIgnoringLocalCacheData) { result in
+            switch result {
+            case .success:
+                NotificationCenter.default.post(name: .mmPlaylistsChanged, object: nil)
+                completion(.success(()))
+            case .failure(let e): completion(.failure(e))
+            }
+        }
+    }
+
+    /// Scrobble 上报（submission=false 正在播放；submission=true 计入播放次数与最近/最常播放）
+    func scrobble(songID: String, submission: Bool) {
+        guard isConfigured, !songID.isEmpty else { return }
+        _ = perform("/rest/scrobble",
+                    params: ["id": songID, "submission": submission ? "true" : "false"],
+                    body: EmptyBody.self,
+                    cachePolicy: .reloadIgnoringLocalCacheData) { _ in }
+    }
+}
+
+// MARK: - 收藏状态缓存（只保存歌曲 ID，Song 模型保持 6 字段）
+
+final class FavoritesStore {
+    static let shared = FavoritesStore()
+    private let key = "mm_favorite_ids"
+    private var ids: Set<String>
+    private var pending = Set<String>()
+    private(set) var isLoaded = false
+    private var isLoading = false
+
+    private init() {
+        ids = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        NotificationCenter.default.addObserver(forName: .mmServerConfigChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self else { return }
+            self.ids = []
+            self.isLoaded = false
+            self.persistAndNotify()
+            self.refresh()
+        }
+    }
+
+    func contains(_ id: String) -> Bool { return ids.contains(id) }
+    var count: Int { return ids.count }
+
+    func refresh(completion: ((Error?) -> Void)? = nil) {
+        guard SubsonicAPI.shared.isConfigured else { return }
+        if isLoading && completion == nil { return }
+        isLoading = true
+        _ = SubsonicAPI.shared.getStarredSongs { [weak self] result in
+            self?.isLoading = false
+            if case .failure(let e) = result { completion?(e) } else { completion?(nil) }
+        }
+    }
+
+    func replace(with list: [String]) {
+        var next = Set(list)
+        for id in pending {
+            if ids.contains(id) { next.insert(id) } else { next.remove(id) }
+        }
+        isLoaded = true
+        guard next != ids else { return }
+        ids = next
+        persistAndNotify()
+    }
+
+    /// 乐观更新，失败时回滚
+    func set(_ id: String, starred: Bool, completion: @escaping (Error?) -> Void) {
+        guard !pending.contains(id) else { return }
+        pending.insert(id)
+        apply(id, starred)
+        SubsonicAPI.shared.star(songID: id, starred: starred) { [weak self] result in
+            guard let self = self else { return }
+            self.pending.remove(id)
+            if case .failure(let e) = result {
+                self.apply(id, !starred)
+                completion(e)
+            } else {
+                completion(nil)
+            }
+        }
+    }
+
+    private func apply(_ id: String, _ on: Bool) {
+        if on { ids.insert(id) } else { ids.remove(id) }
+        persistAndNotify()
+    }
+
+    private func persistAndNotify() {
+        UserDefaults.standard.set(Array(ids), forKey: key)
+        NotificationCenter.default.post(name: .mmFavoritesChanged, object: nil)
     }
 }

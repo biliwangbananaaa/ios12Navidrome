@@ -17,6 +17,7 @@ SWIFT_FILES = [
     "LibraryViewController.swift",
     "SongListViewController.swift",
     "PlayerSheetController.swift",
+    "DockPlayerController.swift",
 ]
 
 RESOURCE_FILES = ["Assets.xcassets", "LaunchScreen.xib"]

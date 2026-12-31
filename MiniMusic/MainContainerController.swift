@@ -4,7 +4,7 @@ import UIKit
 
 final class MainContainerController: UIViewController, UISplitViewControllerDelegate, UINavigationControllerDelegate {
     private let isPad = UIDevice.current.userInterfaceIdiom == .pad
-    private var miniPlayerHeight: CGFloat { return isPad ? 60 : 58 }
+    private var miniPlayerHeight: CGFloat { return 60 }
 
     private lazy var miniPlayer = MiniPlayerView(style: isPad ? .pad : .phone)
     private lazy var sheetTransitioner = SheetTransitionDelegate()
@@ -49,7 +49,7 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         if !didCheckInitialConfig {
             didCheckInitialConfig = true
             if !SubsonicAPI.shared.isConfigured {
-                presentSettings()
+                presentOnboarding()
             }
         }
     }
@@ -64,11 +64,11 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
 
         let playlistsVC = PlaylistsViewController()
         playlistsVC.title = "歌单"
-        playlistsVC.navigationItem.largeTitleDisplayMode = .always
+        playlistsVC.navigationItem.largeTitleDisplayMode = .never
 
         let searchVC = SearchViewController(embedsSearchBar: true)
         searchVC.title = "搜索"
-        searchVC.navigationItem.largeTitleDisplayMode = .always
+        searchVC.navigationItem.largeTitleDisplayMode = .never
 
         let tabBarIcons: [(normal: IconFactory.Kind, selected: IconFactory.Kind)] = [
             (.library, .libraryActive),
@@ -81,7 +81,7 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         tabNavControllers = roots.enumerated().map { index, vc in
             let nav = UINavigationController(rootViewController: vc)
             Theme.configureNavigationBar(nav.navigationBar)
-            nav.navigationBar.prefersLargeTitles = true
+            nav.navigationBar.prefersLargeTitles = false
             let item = UITabBarItem(
                 title: titles[index],
                 image: IconFactory.image(tabBarIcons[index].normal, size: 24),
@@ -100,10 +100,11 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         let tb = tbc.tabBar
         tb.isTranslucent = false
         tb.barTintColor = Theme.barBackground
-        tb.backgroundColor = Theme.background
+        tb.backgroundColor = Theme.barBackground
+        tb.backgroundImage = Theme.solidImage(Theme.barBackground)
         tb.shadowImage = UIImage() // 用自绘 0.5pt 细线替代默认阴影，零模糊开销
         tb.tintColor = Theme.accent
-        tb.unselectedItemTintColor = Theme.secondaryText
+        tb.unselectedItemTintColor = Theme.iconSecondary
         tbc.selectedIndex = 0
 
         addChild(tbc)
@@ -115,8 +116,54 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         view.addSubview(miniPlayer)
     }
 
+    static var current: MainContainerController? {
+        return Toast.mainWindow?.rootViewController as? MainContainerController
+    }
+
+    /// 收起播放卡片后，在当前导航栈中打开详情页
+    func openDetail(_ vc: UIViewController) {
+        let push = { [weak self] in
+            guard let self = self else { return }
+            let nav = self.isPad ? self.detailNav : (self.embeddedTabBarController?.selectedViewController as? UINavigationController)
+            nav?.pushViewController(vc, animated: true)
+        }
+        if presentedViewController != nil {
+            dismiss(animated: true, completion: push)
+        } else {
+            push()
+        }
+    }
+
+    func openSearch() {
+        if isPad {
+            if let split = splitVC, split.isCollapsed || split.displayMode == .primaryHidden {
+                UIView.animate(withDuration: 0.25) { split.preferredDisplayMode = .allVisible }
+            }
+            sidebar?.focusSearch()
+        } else if tabNavControllers.count > 2 {
+            let nav = tabNavControllers[2]
+            nav.popToRootViewController(animated: false)
+            embeddedTabBarController?.selectedIndex = 2
+            (nav.viewControllers.first as? SearchViewController)?.focusSearch()
+        }
+    }
+
+    private func presentOnboarding() {
+        guard presentedViewController == nil else { return }
+        let vc = OnboardingViewController()
+        if isPad {
+            vc.modalPresentationStyle = .formSheet
+            vc.preferredContentSize = CGSize(width: 480, height: 600)
+        }
+        present(vc, animated: true, completion: nil)
+    }
+
     func presentSettings() {
         guard presentedViewController == nil else { return }
+        if !SubsonicAPI.shared.isConfigured {
+            presentOnboarding()
+            return
+        }
         let settingsVC = SettingsViewController()
         settingsVC.title = "账号与设置"
         settingsVC.showsDoneButton = true
@@ -153,7 +200,7 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
 
         let detailNav = UINavigationController(rootViewController: rootVC)
         Theme.configureNavigationBar(detailNav.navigationBar)
-        detailNav.navigationBar.prefersLargeTitles = true
+        detailNav.navigationBar.prefersLargeTitles = false
 
         split.viewControllers = [sb, detailNav]
         addChild(split)
@@ -186,7 +233,7 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         case .recentlyAdded:
             let v = LibraryViewController(mode: .recentlyAdded)
             v.title = "最近添加"
-            v.navigationItem.largeTitleDisplayMode = .always
+            v.navigationItem.largeTitleDisplayMode = .never
             vc = v
         case .favorites:
             let v = SongListViewController(starredTitle: "我喜欢")
@@ -196,17 +243,17 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         case .artists:
             let v = LibraryViewController(mode: .artists)
             v.title = "艺人"
-            v.navigationItem.largeTitleDisplayMode = .always
+            v.navigationItem.largeTitleDisplayMode = .never
             vc = v
         case .albums:
             let v = LibraryViewController(mode: .albums)
             v.title = "专辑"
-            v.navigationItem.largeTitleDisplayMode = .always
+            v.navigationItem.largeTitleDisplayMode = .never
             vc = v
         case .songs:
-            let v = SongListViewController(randomSongsTitle: "歌曲")
-            v.title = "歌曲"
-            v.navigationItem.largeTitleDisplayMode = .always
+            let v = SongListViewController(randomSongsTitle: "随机歌曲")
+            v.title = "随机歌曲"
+            v.navigationItem.largeTitleDisplayMode = .never
             vc = v
         case .playlist(let p):
             let v = SongListViewController(playlist: p)
@@ -275,7 +322,9 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         let w = view.bounds.width, h = view.bounds.height
 
         if isPad {
-            let splitH = h - (miniPlayer.isHidden ? 0 : miniPlayerHeight)
+            let bottomSafe = view.safeAreaInsets.bottom
+            let miniTotalH = miniPlayerHeight + bottomSafe
+            let splitH = h - (miniPlayer.isHidden ? 0 : miniTotalH)
             if let split = splitVC {
                 split.view.frame = CGRect(x: 0, y: 0, width: w, height: splitH)
                 let masterVisible = !split.isCollapsed && split.displayMode != .primaryHidden
@@ -283,7 +332,7 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
                 sidebarEdgeLine.frame = CGRect(x: split.primaryColumnWidth - Theme.hairline, y: 0,
                                                width: Theme.hairline, height: splitH)
             }
-            miniPlayer.frame = CGRect(x: 0, y: h - miniPlayerHeight, width: w, height: miniPlayerHeight)
+            miniPlayer.frame = CGRect(x: 0, y: h - miniTotalH, width: w, height: miniTotalH)
 
             // 窄屏 Split View 折叠为抽屉模式时，在右侧根页面导航栏提供原生菜单按钮
             if let split = splitVC, split.isCollapsed != appliedCollapsedState {
@@ -313,6 +362,11 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
         }, completion: { [weak self] _ in
             self?.appliedCollapsedState = nil
             self?.view.setNeedsLayout()
+            guard let self = self, self.presentedViewController is DockPlayerController else { return }
+            let stillDock = size.height > size.width && size.width >= 700
+            if !stillDock {
+                self.dismiss(animated: false) { self.presentPlayerSheet() }
+            }
         })
     }
 
@@ -352,9 +406,15 @@ final class MainContainerController: UIViewController, UISplitViewControllerDele
 
     private func presentPlayerSheet() {
         guard AudioEngine.shared.currentSong != nil, presentedViewController == nil else { return }
+        if isPad, view.bounds.height > view.bounds.width, view.bounds.width >= 700 {
+            let dock = DockPlayerController()
+            dock.modalPresentationStyle = .fullScreen
+            dock.modalPresentationCapturesStatusBarAppearance = true
+            present(dock, animated: true, completion: nil)
+            return
+        }
         let player = PlayerSheetController()
         if isPad {
-            // iPad 原生居中卡片 .formSheet（约 540×620pt），直接复用 260pt 封面与 520px 图
             player.modalPresentationStyle = .formSheet
             player.preferredContentSize = CGSize(width: 540, height: 620)
         } else {
@@ -405,12 +465,15 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
             prevButton.addTarget(self, action: #selector(prevTapped), for: .touchUpInside)
             artistLabel.font = UIFont.systemFont(ofSize: 13)
             artistLabel.textColor = Theme.secondaryText
-            titleLabel.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+            titleLabel.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
         } else {
-            titleLabel.font = UIFont.systemFont(ofSize: 15, weight: .medium)
+            addSubview(artistLabel)
+            artistLabel.font = UIFont.systemFont(ofSize: 13)
+            artistLabel.textColor = Theme.secondaryText
+            titleLabel.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
         }
         prevButton.isHidden = (style != .pad)
-        artistLabel.isHidden = (style != .pad)
+        artistLabel.isHidden = false
 
         titleLabel.textColor = Theme.primaryText
         titleLabel.lineBreakMode = .byTruncatingTail
@@ -421,8 +484,12 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
         nextButton.setImage(IconFactory.image(.nextDouble, size: 26), for: .normal)
         playButton.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
         nextButton.addTarget(self, action: #selector(nextTapped), for: .touchUpInside)
+        nextButton.accessibilityLabel = "下一首"
+        prevButton.accessibilityLabel = "上一首"
+        titleLabel.accessibilityTraits = .button
+        titleLabel.accessibilityHint = "打开播放页"
 
-        progressTrack.backgroundColor = Theme.separator
+        progressTrack.backgroundColor = Theme.track
         progressFill.backgroundColor = Theme.accent
         addSubview(progressTrack)
         addSubview(progressFill)
@@ -456,9 +523,7 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
         let engine = AudioEngine.shared
         let song = engine.currentSong
         titleLabel.text = song?.title ?? "未在播放"
-        if styleType == .pad {
-            artistLabel.text = song?.artist ?? ""
-        }
+        artistLabel.text = song?.artist ?? ""
         if song?.id != lastSongID {
             lastSongID = song?.id
             if let s = song {
@@ -469,11 +534,13 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
             }
         }
         playButton.setImage(IconFactory.image(engine.isPlaying ? .pause : .play, size: 28), for: .normal)
+        playButton.accessibilityLabel = engine.isPlaying ? "暂停" : "播放"
         updateProgress()
     }
 
     private func updateProgress() {
-        let w = bounds.width, h = bounds.height
+        let w = bounds.width
+        let contentH: CGFloat = 60
         guard w > 0 else { return }
         let dur = AudioEngine.shared.duration
         let ratio = dur > 0 ? CGFloat(AudioEngine.shared.currentTime / dur) : 0
@@ -481,33 +548,35 @@ final class MiniPlayerView: UIView, UIGestureRecognizerDelegate {
         if abs(newW - lastProgressWidth) >= 0.5 {
             lastProgressWidth = newW
             let barH: CGFloat = 2
-            progressFill.frame = CGRect(x: 0, y: h - barH, width: newW, height: barH)
+            progressFill.frame = CGRect(x: 0, y: contentH - barH, width: newW, height: barH)
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width, h = bounds.height
+        let w = bounds.width
+        let h: CGFloat = 60
         let barH: CGFloat = 2
         topLine.frame = CGRect(x: 0, y: 0, width: w, height: Theme.hairline)
         progressTrack.frame = CGRect(x: 0, y: h - barH, width: w, height: barH)
 
         let nextX = w - 8 - 44
         nextButton.frame = CGRect(x: nextX, y: (h - 44) / 2, width: 44, height: 44)
-        playButton.frame = CGRect(x: nextX - 4 - 44, y: (h - 44) / 2, width: 44, height: 44)
+        playButton.frame = CGRect(x: nextX - 6 - 44, y: (h - 44) / 2, width: 44, height: 44)
 
         if styleType == .pad {
-            prevButton.frame = CGRect(x: playButton.frame.minX - 8 - 44, y: (h - 44) / 2, width: 44, height: 44)
+            prevButton.frame = CGRect(x: playButton.frame.minX - 6 - 44, y: (h - 44) / 2, width: 44, height: 44)
             coverView.frame = CGRect(x: 16, y: (h - 46) / 2, width: 46, height: 46)
             let textX: CGFloat = 74
             let textW = max(0, prevButton.frame.minX - 12 - textX)
-            titleLabel.frame = CGRect(x: textX, y: 11, width: textW, height: 22)
+            titleLabel.frame = CGRect(x: textX, y: 10, width: textW, height: 22)
             artistLabel.frame = CGRect(x: textX, y: 32, width: textW, height: 18)
         } else {
-            coverView.frame = CGRect(x: 12, y: (h - 44) / 2, width: 44, height: 44)
-            let textX: CGFloat = 66
+            coverView.frame = CGRect(x: 16, y: (h - 44) / 2, width: 44, height: 44)
+            let textX: CGFloat = 72
             let textW = max(0, playButton.frame.minX - 8 - textX)
-            titleLabel.frame = CGRect(x: textX, y: 0, width: textW, height: h - 2)
+            titleLabel.frame = CGRect(x: textX, y: 10, width: textW, height: 22)
+            artistLabel.frame = CGRect(x: textX, y: 32, width: textW, height: 18)
         }
         lastProgressWidth = -1
         updateProgress()
@@ -525,6 +594,19 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     private let userField = UITextField()
     private let passField = UITextField()
     private let avatarPreview = ProfileAvatarButton(diameter: 56)
+
+    private lazy var profileCell: SettingsProfileCell = SettingsProfileCell(
+        avatarView: avatarPreview,
+        nameField: profileNameField,
+        selectedIndex: UserProfileStore.shared.colorIndex,
+        hasPhoto: UserProfileStore.shared.avatarImage() != nil,
+        target: self,
+        swatchAction: #selector(swatchTapped(_:)),
+        photoAction: #selector(pickAvatarPhoto)
+    )
+    private lazy var serverCell = SettingsInputCell(label: "服务器", field: serverField)
+    private lazy var userCell = SettingsInputCell(label: "用户名", field: userField)
+    private lazy var passCell = SettingsInputCell(label: "密码", field: passField)
 
     private var isTesting = false
     private var statusText = SubsonicAPI.shared.isConfigured ? "已配置服务器（可点击测试验证）" : "尚未配置服务器"
@@ -570,6 +652,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         profileNameField.addTarget(self, action: #selector(profileNameChanged), for: .editingChanged)
 
         avatarPreview.addTarget(self, action: #selector(pickAvatarPhoto), for: .touchUpInside)
+        avatarPreview.accessibilityLabel = "更换头像"
 
         serverField.text = SubsonicAPI.shared.serverURL
         userField.text = SubsonicAPI.shared.username
@@ -580,9 +663,30 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         configureField(passField, tag: 3, placeholder: "密码", secure: true)
     }
 
+    private var hasUnsavedCredentials: Bool {
+        let api = SubsonicAPI.shared
+        return SubsonicAPI.normalizeBaseURL(serverField.text ?? "") != api.serverURL
+            || (userField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) != api.username
+            || (passField.text ?? "") != api.password
+    }
+
     @objc private func doneTapped() {
         view.endEditing(true)
-        dismiss(animated: true, completion: nil)
+        guard !isTesting else { return }
+        if hasUnsavedCredentials {
+            runConnectionTest(fromDone: true)
+        } else {
+            dismiss(animated: true, completion: nil)
+        }
+    }
+
+    private func showSaveFailure(_ error: Error) {
+        let alert = UIAlertController(title: "连接失败，修改尚未保存", message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "继续编辑", style: .cancel, handler: nil))
+        alert.addAction(UIAlertAction(title: "放弃修改", style: .destructive) { [weak self] _ in
+            self?.dismiss(animated: true, completion: nil)
+        })
+        present(alert, animated: true, completion: nil)
     }
 
     @objc private func profileNameChanged() {
@@ -610,6 +714,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         if let img = (info[.editedImage] ?? info[.originalImage]) as? UIImage {
             UserProfileStore.shared.saveAvatarImage(img)
             avatarPreview.refresh()
+            tableView.reloadRows(at: [IndexPath(row: 0, section: 0)], with: .none)
         }
     }
 
@@ -623,30 +728,17 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         field.isSecureTextEntry = secure
         field.delegate = self
         field.font = UIFont.systemFont(ofSize: 15)
-        field.textAlignment = .right
+        field.textColor = Theme.primaryText
+        field.textAlignment = .left
+        field.backgroundColor = Theme.buttonBackground
+        field.layer.cornerRadius = Theme.cardRadius
+        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
+        field.leftViewMode = .always
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
         field.clearButtonMode = .whileEditing
         field.keyboardType = tag == 1 ? .URL : .default
         field.returnKeyType = tag == 3 ? .done : .next
-    }
-
-    private func inputCell(_ field: UITextField, label: String) -> UITableViewCell {
-        let cell = SettingsInputCell(label: label, field: field)
-        return cell
-    }
-
-    private func makeProfileCell() -> UITableViewCell {
-        let cell = SettingsProfileCell(
-            avatarView: avatarPreview,
-            nameField: profileNameField,
-            selectedIndex: UserProfileStore.shared.colorIndex,
-            hasPhoto: UserProfileStore.shared.avatarImage() != nil,
-            target: self,
-            swatchAction: #selector(swatchTapped(_:)),
-            photoAction: #selector(pickAvatarPhoto)
-        )
-        return cell
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int { return 5 }
@@ -684,30 +776,34 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         let cell: UITableViewCell
         switch (indexPath.section, indexPath.row) {
         case (0, 0):
-            return makeProfileCell()
+            profileCell.updateSelection(selectedIndex: UserProfileStore.shared.colorIndex,
+                                        hasPhoto: UserProfileStore.shared.avatarImage() != nil)
+            return profileCell
         case (1, 0):
-            return inputCell(serverField, label: "服务器")
+            return serverCell
         case (1, 1):
-            return inputCell(userField, label: "用户名")
+            return userCell
         case (1, 2):
-            return inputCell(passField, label: "密码")
+            return passCell
         case (2, 0):
-            cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            cell = tableView.dequeueReusableCell(withIdentifier: "action")
+                ?? UITableViewCell(style: .default, reuseIdentifier: "action")
             cell.textLabel?.text = isTesting ? "正在验证连接..." : "测试并保存连接"
             cell.textLabel?.textColor = isTesting ? Theme.secondaryText : Theme.accent
             cell.textLabel?.textAlignment = .center
             cell.textLabel?.font = UIFont.systemFont(ofSize: 16, weight: .medium)
             if isTesting {
-                let spinner = UIActivityIndicatorView(style: .gray)
+                let spinner = (cell.accessoryView as? UIActivityIndicatorView) ?? UIActivityIndicatorView(style: .gray)
                 spinner.startAnimating()
                 cell.accessoryView = spinner
             } else {
                 cell.accessoryView = nil
             }
         case (2, 1):
-            cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+            cell = tableView.dequeueReusableCell(withIdentifier: "status")
+                ?? UITableViewCell(style: .value1, reuseIdentifier: "status")
             cell.textLabel?.text = "连接状态"
-            cell.textLabel?.font = UIFont.systemFont(ofSize: 15)
+            cell.textLabel?.font = UIFont.systemFont(ofSize: 16)
             cell.detailTextLabel?.text = statusText
             cell.detailTextLabel?.font = UIFont.systemFont(ofSize: 13)
             cell.detailTextLabel?.textColor = statusColor
@@ -718,7 +814,8 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             cell.textLabel?.setContentCompressionResistancePriority(.required, for: .horizontal)
         case (3, _):
             let q = AudioQuality.allCases[indexPath.row]
-            cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            cell = tableView.dequeueReusableCell(withIdentifier: "quality")
+                ?? UITableViewCell(style: .subtitle, reuseIdentifier: "quality")
             cell.textLabel?.text = q.title
             cell.textLabel?.font = UIFont.systemFont(ofSize: 16)
             cell.detailTextLabel?.text = q.detail
@@ -727,7 +824,8 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             cell.tintColor = Theme.accent
             cell.accessoryType = SubsonicAPI.shared.quality == q ? .checkmark : .none
         default:
-            cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            cell = tableView.dequeueReusableCell(withIdentifier: "storage")
+                ?? UITableViewCell(style: .default, reuseIdentifier: "storage")
             cell.textLabel?.text = "清除封面与接口缓存"
             cell.textLabel?.font = UIFont.systemFont(ofSize: 16)
             cell.textLabel?.textColor = Theme.primaryText
@@ -753,16 +851,15 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         case 4:
             ImageDownsampler.shared.clearAllCaches()
             SubsonicAPI.shared.session.configuration.urlCache?.removeAllCachedResponses()
-            statusText = "缓存已清理"
-            statusColor = Theme.secondaryText
-            tableView.reloadRows(at: [IndexPath(row: 1, section: 2)], with: .none)
+            Toast.show("缓存已清理")
         default:
             break
         }
     }
 
-    private func runConnectionTest() {
+    private func runConnectionTest(fromDone: Bool = false) {
         guard !isTesting else { return }
+        navigationItem.rightBarButtonItem?.isEnabled = false
         view.endEditing(true)
         isTesting = true
         statusText = "正在发送 /rest/ping 请求..."
@@ -774,10 +871,11 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
                                        password: passField.text ?? "") { [weak self] result in
             guard let self = self else { return }
             self.isTesting = false
+            self.navigationItem.rightBarButtonItem?.isEnabled = true
             switch result {
             case .success(let version):
                 self.statusText = "连接成功 · 协议 v\(version)"
-                self.statusColor = UIColor(red: 0.18, green: 0.72, blue: 0.30, alpha: 1.0)
+                self.statusColor = Theme.success
                 self.tableView.reloadRows(at: [IndexPath(row: 0, section: 2), IndexPath(row: 1, section: 2)], with: .none)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
                     self?.onSaved?()
@@ -786,6 +884,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
                 self.statusText = error.localizedDescription
                 self.statusColor = Theme.accent
                 self.tableView.reloadRows(at: [IndexPath(row: 0, section: 2), IndexPath(row: 1, section: 2)], with: .none)
+                if fromDone { self.showSaveFailure(error) }
             }
         }
     }
@@ -825,12 +924,21 @@ private final class SettingsInputCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func updateSelection(selectedIndex: Int, hasPhoto: Bool) {
+        for (i, btn) in swatches.enumerated() {
+            let selected = !hasPhoto && i == selectedIndex
+            btn.layer.borderWidth = selected ? 2.5 : 0
+            btn.layer.borderColor = selected ? Theme.primaryText.cgColor : nil
+            btn.accessibilityTraits = selected ? [.button, .selected] : .button
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = contentView.bounds.width, h = contentView.bounds.height
-        leftLabel.frame = CGRect(x: 16, y: 0, width: 72, height: h)
-        let fieldX: CGFloat = 94
-        field?.frame = CGRect(x: fieldX, y: (h - 32) / 2, width: max(80, w - fieldX - 16), height: 32)
+        leftLabel.frame = CGRect(x: 16, y: 0, width: 64, height: h)
+        let fieldX: CGFloat = 88
+        field?.frame = CGRect(x: fieldX, y: (h - 36) / 2, width: max(80, w - fieldX - 16), height: 36)
     }
 }
 
@@ -858,7 +966,7 @@ private final class SettingsProfileCell: UITableViewCell {
         contentView.addSubview(nameField)
 
         for (i, c) in UserProfileStore.presetColors.enumerated() {
-            let btn = UIButton(type: .custom)
+            let btn = SwatchButton(type: .custom)
             btn.tag = i
             btn.backgroundColor = c
             btn.layer.cornerRadius = 13
@@ -866,6 +974,8 @@ private final class SettingsProfileCell: UITableViewCell {
                 btn.layer.borderWidth = 2.5
                 btn.layer.borderColor = Theme.primaryText.cgColor
             }
+            btn.accessibilityLabel = "头像颜色 \(i + 1)"
+            if !hasPhoto && i == selectedIndex { btn.accessibilityTraits = [.button, .selected] }
             btn.addTarget(target, action: swatchAction, for: .touchUpInside)
             swatches.append(btn)
             contentView.addSubview(btn)
@@ -881,17 +991,203 @@ private final class SettingsProfileCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func updateSelection(selectedIndex: Int, hasPhoto: Bool) {
+        for (i, btn) in swatches.enumerated() {
+            let selected = !hasPhoto && i == selectedIndex
+            btn.layer.borderWidth = selected ? 2.5 : 0
+            btn.layer.borderColor = selected ? Theme.primaryText.cgColor : nil
+            btn.accessibilityTraits = selected ? [.button, .selected] : .button
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = contentView.bounds.width
-        avatarView?.frame = CGRect(x: 20, y: 16, width: 56, height: 56)
-        hintLabel.frame = CGRect(x: 90, y: 14, width: max(80, w - 110), height: 16)
-        nameField?.frame = CGRect(x: 90, y: 34, width: max(80, w - 110), height: 36)
+        avatarView?.frame = CGRect(x: 16, y: 16, width: 56, height: 56)
+        hintLabel.frame = CGRect(x: 84, y: 14, width: max(80, w - 100), height: 16)
+        nameField?.frame = CGRect(x: 84, y: 34, width: max(80, w - 100), height: 36)
 
-        // 颜色圆点留足左右与底部边距（左起 24pt，间距 36pt，底部留 18pt）
+        // 颜色圆点左起 16pt，间距 36pt，底部留 18pt
         for (i, btn) in swatches.enumerated() {
-            btn.frame = CGRect(x: 24 + CGFloat(i) * 36, y: 88, width: 26, height: 26)
+            btn.frame = CGRect(x: 16 + CGFloat(i) * 36, y: 88, width: 26, height: 26)
         }
-        photoButton.frame = CGRect(x: w - 20 - 80, y: 84, width: 80, height: 34)
+        photoButton.frame = CGRect(x: w - 16 - 80, y: 84, width: 80, height: 34)
+    }
+}
+
+private final class SwatchButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        return bounds.insetBy(dx: -9, dy: -9).contains(point)
+    }
+}
+
+// MARK: - 首次启动连接引导
+
+final class OnboardingViewController: UIViewController, UITextFieldDelegate {
+    private let scrollView = UIScrollView()
+    private let iconView = UIImageView(image: IconFactory.image(.musicNote, size: 56))
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    private let serverField = UITextField()
+    private let userField = UITextField()
+    private let passField = UITextField()
+    private let errorLabel = UILabel()
+    private let connectButton = UIButton(type: .custom)
+    private let laterButton = UIButton(type: .system)
+    private var isConnecting = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Theme.background
+        scrollView.keyboardDismissMode = .onDrag
+        scrollView.alwaysBounceVertical = true
+        view.addSubview(scrollView)
+
+        iconView.tintColor = Theme.accent
+        titleLabel.text = "连接你的音乐库"
+        titleLabel.font = UIFont.boldSystemFont(ofSize: 26)
+        titleLabel.textColor = Theme.primaryText
+        titleLabel.textAlignment = .center
+        titleLabel.accessibilityTraits = .header
+        subtitleLabel.text = "输入 Navidrome 服务器地址和账号。局域网可直接填写 IP:端口。"
+        subtitleLabel.font = UIFont.systemFont(ofSize: 15)
+        subtitleLabel.textColor = Theme.secondaryText
+        subtitleLabel.textAlignment = .center
+        subtitleLabel.numberOfLines = 0
+
+        setup(serverField, tag: 1, placeholder: "服务器地址，如 192.168.1.100:4533")
+        serverField.keyboardType = .URL
+        serverField.textContentType = .URL
+        setup(userField, tag: 2, placeholder: "用户名")
+        userField.textContentType = .username
+        setup(passField, tag: 3, placeholder: "密码")
+        passField.isSecureTextEntry = true
+        passField.textContentType = .password
+        passField.returnKeyType = .go
+        serverField.text = SubsonicAPI.shared.serverURL
+        userField.text = SubsonicAPI.shared.username
+
+        errorLabel.font = UIFont.systemFont(ofSize: 13)
+        errorLabel.textColor = Theme.accent
+        errorLabel.numberOfLines = 0
+        errorLabel.textAlignment = .center
+
+        connectButton.backgroundColor = Theme.accent
+        connectButton.layer.cornerRadius = Theme.cardRadius
+        connectButton.setTitle("连接", for: .normal)
+        connectButton.setTitleColor(.white, for: .normal)
+        connectButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 17)
+        connectButton.addTarget(self, action: #selector(connect), for: .touchUpInside)
+
+        laterButton.setTitle("稍后再说", for: .normal)
+        laterButton.setTitleColor(Theme.secondaryText, for: .normal)
+        laterButton.titleLabel?.font = UIFont.systemFont(ofSize: 15)
+        laterButton.addTarget(self, action: #selector(later), for: .touchUpInside)
+
+        for v in [iconView, titleLabel, subtitleLabel, serverField, userField, passField, errorLabel, connectButton, laterButton] as [UIView] {
+            scrollView.addSubview(v)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)),
+                                               name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    private func setup(_ f: UITextField, tag: Int, placeholder: String) {
+        f.tag = tag
+        f.placeholder = placeholder
+        f.delegate = self
+        f.font = UIFont.systemFont(ofSize: 16)
+        f.textColor = Theme.primaryText
+        f.backgroundColor = Theme.buttonBackground
+        f.layer.cornerRadius = Theme.cardRadius
+        f.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1))
+        f.leftViewMode = .always
+        f.clearButtonMode = .whileEditing
+        f.autocapitalizationType = .none
+        f.autocorrectionType = .no
+        f.returnKeyType = .next
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        scrollView.frame = view.bounds
+        let w = min(view.bounds.width - 48, 380)
+        let x = (view.bounds.width - w) / 2
+        var y: CGFloat = 36
+        iconView.frame = CGRect(x: (view.bounds.width - 56) / 2, y: y, width: 56, height: 56)
+        y += 72
+        titleLabel.frame = CGRect(x: x, y: y, width: w, height: 34)
+        y += 42
+        let subH = ceil(subtitleLabel.sizeThatFits(CGSize(width: w, height: 200)).height)
+        subtitleLabel.frame = CGRect(x: x, y: y, width: w, height: subH)
+        y += subH + 28
+        for f in [serverField, userField, passField] {
+            f.frame = CGRect(x: x, y: y, width: w, height: 50)
+            y += 62
+        }
+        if !(errorLabel.text ?? "").isEmpty {
+            let eh = ceil(errorLabel.sizeThatFits(CGSize(width: w, height: 200)).height)
+            errorLabel.frame = CGRect(x: x, y: y, width: w, height: eh)
+            y += eh + 12
+        } else {
+            errorLabel.frame = .zero
+        }
+        connectButton.frame = CGRect(x: x, y: y + 4, width: w, height: 50)
+        y += 62
+        laterButton.frame = CGRect(x: x, y: y, width: w, height: 44)
+        scrollView.contentSize = CGSize(width: view.bounds.width, height: y + 64)
+    }
+
+    @objc private func keyboardChanged(_ n: Notification) {
+        guard let end = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+              let win = view.window else { return }
+        let local = view.convert(end, from: win)
+        let overlap = max(0, view.bounds.maxY - local.minY)
+        scrollView.contentInset.bottom = overlap
+        scrollView.scrollIndicatorInsets.bottom = overlap
+        if overlap > 0, let f = [serverField, userField, passField].first(where: { $0.isFirstResponder }) {
+            scrollView.scrollRectToVisible(f.frame.insetBy(dx: 0, dy: -16), animated: true)
+        }
+    }
+
+    @objc private func later() { dismiss(animated: true, completion: nil) }
+
+    @objc private func connect() {
+        guard !isConnecting else { return }
+        view.endEditing(true)
+        setConnecting(true)
+        errorLabel.text = nil
+        SubsonicAPI.shared.testAndSave(server: serverField.text ?? "", username: userField.text ?? "",
+                                       password: passField.text ?? "") { [weak self] result in
+            guard let self = self else { return }
+            self.setConnecting(false)
+            switch result {
+            case .success:
+                NotificationCenter.default.post(name: .mmProfileChanged, object: nil)
+                self.dismiss(animated: true) { Toast.show("已连接到音乐库") }
+            case .failure(let e):
+                self.errorLabel.text = e.localizedDescription
+                UIAccessibility.post(notification: .announcement, argument: e.localizedDescription)
+                self.view.setNeedsLayout()
+            }
+        }
+    }
+
+    private func setConnecting(_ on: Bool) {
+        isConnecting = on
+        connectButton.setTitle(on ? "正在连接…" : "连接", for: .normal)
+        connectButton.alpha = on ? 0.6 : 1
+        laterButton.isEnabled = !on
+        view.setNeedsLayout()
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        switch textField.tag {
+        case 1: userField.becomeFirstResponder()
+        case 2: passField.becomeFirstResponder()
+        default: connect()
+        }
+        return true
     }
 }

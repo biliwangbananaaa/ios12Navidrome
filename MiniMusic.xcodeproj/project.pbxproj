@@ -31,6 +31,10 @@
 			isa = PBXBuildFile;
 			fileRef = 150FDCF5CCF7C4EC8EABFB9B /* LaunchScreen.xib */;
 		};
+		9CE36898B1408579092FDC57 = {
+			isa = PBXBuildFile;
+			fileRef = 0153F167EA4FBB01FDEDAF44 /* DockPlayerController.swift */;
+		};
 		A0C824816203E72DBDC06600 = {
 			isa = PBXBuildFile;
 			fileRef = 2CE8E14D014995297BB36916 /* ImageDownsampler.swift */;
@@ -54,6 +58,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0153F167EA4FBB01FDEDAF44 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DockPlayerController.swift;
+			sourceTree = "<group>";
+		};
 		057EA62DEC8E40518492F5BE = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -158,6 +168,7 @@
 				29AC7F7D5D36ADE88374498B /* LibraryViewController.swift */,
 				DCCF7735154FFAF8EA84A90A /* SongListViewController.swift */,
 				057EA62DEC8E40518492F5BE /* PlayerSheetController.swift */,
+				0153F167EA4FBB01FDEDAF44 /* DockPlayerController.swift */,
 				77B2DC3809E2C56AC9CA9497 /* Assets.xcassets */,
 				150FDCF5CCF7C4EC8EABFB9B /* LaunchScreen.xib */,
 				205AAACC2DB083E58F3C0AB1 /* Info.plist */,
@@ -260,6 +271,7 @@
 				4E0829B149057F2DA0A8F38B /* LibraryViewController.swift in Sources */,
 				A625230E569544229370565C /* SongListViewController.swift in Sources */,
 				CCD193C992E00D53918C5448 /* PlayerSheetController.swift in Sources */,
+				9CE36898B1408579092FDC57 /* DockPlayerController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -6,14 +6,24 @@ import ImageIO
 
 enum Theme {
     static let accent = UIColor(red: 0xFA / 255.0, green: 0x2D / 255.0, blue: 0x48 / 255.0, alpha: 1.0) // #FA2D48
+    static let accentSoft = UIColor(red: 0xFE / 255.0, green: 0xEA / 255.0, blue: 0xEC / 255.0, alpha: 1.0) // #FEEAEC
     static let background = UIColor.white
-    static let sidebarBackground = UIColor(red: 0xF9 / 255.0, green: 0xF9 / 255.0, blue: 0xF9 / 255.0, alpha: 1.0) // #F9F9F9
-    static let barBackground = UIColor(white: 0.98, alpha: 1.0) // 100% 不透明纯色，消除底部播放条 GPU Alpha 混合
+    static let sidebarBackground = UIColor(red: 0xF7 / 255.0, green: 0xF7 / 255.0, blue: 0xF9 / 255.0, alpha: 1.0) // #F7F7F9
+    static let barBackground = UIColor(red: 0xF7 / 255.0, green: 0xF7 / 255.0, blue: 0xF9 / 255.0, alpha: 1.0) // #F7F7F9，不透明
     static let separator = UIColor(red: 0xE5 / 255.0, green: 0xE5 / 255.0, blue: 0xEA / 255.0, alpha: 1.0) // #E5E5EA
+    static let track = UIColor(red: 0xD8 / 255.0, green: 0xD8 / 255.0, blue: 0xDE / 255.0, alpha: 1.0) // #D8D8DE
     static let primaryText = UIColor.black
-    static let secondaryText = UIColor(red: 0x8E / 255.0, green: 0x8E / 255.0, blue: 0x93 / 255.0, alpha: 1.0) // #8E8E93
+    static let secondaryText = UIColor(red: 0x6E / 255.0, green: 0x6E / 255.0, blue: 0x73 / 255.0, alpha: 1.0) // #6E6E73
+    static let tertiaryText = UIColor(red: 0xAE / 255.0, green: 0xAE / 255.0, blue: 0xB2 / 255.0, alpha: 1.0) // #AEAEB2
+    static let iconSecondary = UIColor(red: 0x8E / 255.0, green: 0x8E / 255.0, blue: 0x93 / 255.0, alpha: 1.0) // #8E8E93
+    static let success = UIColor(red: 0x1E / 255.0, green: 0x8E / 255.0, blue: 0x3E / 255.0, alpha: 1.0) // #1E8E3E
     static let buttonBackground = UIColor(red: 0xF2 / 255.0, green: 0xF2 / 255.0, blue: 0xF7 / 255.0, alpha: 1.0) // #F2F2F7
-    static let chevronGray = UIColor(red: 0xC7 / 255.0, green: 0xC7 / 255.0, blue: 0xCC / 255.0, alpha: 1.0)
+    static let chevronGray = UIColor(red: 0xAE / 255.0, green: 0xAE / 255.0, blue: 0xB2 / 255.0, alpha: 1.0) // #AEAEB2
+
+    static let rowSingle: CGFloat = 48
+    static let rowDouble: CGFloat = 60
+    static let thumbRadius: CGFloat = 4
+    static let cardRadius: CGFloat = 8
 
     /// 1px 物理细线（Retina 下为 0.5pt）
     static var hairline: CGFloat { return 1.0 / UIScreen.main.scale }
@@ -32,14 +42,24 @@ enum Theme {
         bar.backgroundColor = background
         bar.tintColor = accent
         bar.titleTextAttributes = [
-            NSAttributedString.Key.font: UIFont.boldSystemFont(ofSize: 17),
+            NSAttributedString.Key.font: UIFont.systemFont(ofSize: 17, weight: .semibold),
             NSAttributedString.Key.foregroundColor: primaryText
         ]
         bar.largeTitleTextAttributes = [
             NSAttributedString.Key.font: UIFont.boldSystemFont(ofSize: 34),
             NSAttributedString.Key.foregroundColor: primaryText
         ]
+        bar.setBackgroundImage(solidImage(background), for: .default)
         bar.shadowImage = hairlineImage()
+    }
+
+    static func solidImage(_ color: UIColor) -> UIImage {
+        UIGraphicsBeginImageContextWithOptions(CGSize(width: 1, height: 1), true, 0)
+        color.setFill()
+        UIRectFill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let img = UIGraphicsGetImageFromCurrentImageContext()
+        UIGraphicsEndImageContext()
+        return img ?? UIImage()
     }
 
     private static var cachedHairlineImage: UIImage?
@@ -72,6 +92,7 @@ enum IconFactory {
         case chevron, chevronDown, clock, person, album, musicNote
         case airplay, moreDots, volLow, volHigh
         case heart, heartSlash, cloudDown, playNext, addPlaylist, share, plus, dragHandle
+        case heartOutline, lyrics, queue, addToEnd, close
     }
 
     private static var cache: [String: UIImage] = [:]
@@ -335,14 +356,14 @@ enum IconFactory {
             fillTriangle(0.08, 0.25, 0.08, 0.75, 0.50, 0.50)
             fillTriangle(0.50, 0.25, 0.50, 0.75, 0.92, 0.50)
         case .airplay:
-            for r in [CGFloat(0.14), 0.27, 0.40] {
+            for r in [CGFloat(0.13), 0.255, 0.38] {
                 strokePath { p in
-                    p.lineWidth = max(1.4, s * 0.075)
-                    p.addArc(withCenter: CGPoint(x: 0.50 * s, y: 0.52 * s), radius: r * s,
-                             startAngle: 0.75 * .pi, endAngle: 2.25 * .pi, clockwise: true)
+                    p.lineWidth = max(1.6, s * 0.075)
+                    p.addArc(withCenter: CGPoint(x: 0.50 * s, y: 0.50 * s), radius: r * s,
+                             startAngle: 0.78 * .pi, endAngle: 2.22 * .pi, clockwise: true)
                 }
             }
-            fillTriangle(0.50, 0.58, 0.30, 0.88, 0.70, 0.88)
+            fillTriangle(0.50, 0.58, 0.31, 0.86, 0.69, 0.86)
         case .moreDots:
             for cx in [CGFloat(0.22), 0.50, 0.78] {
                 ctx.fillEllipse(in: CGRect(x: (cx - 0.09) * s, y: 0.41 * s, width: 0.18 * s, height: 0.18 * s))
@@ -374,7 +395,7 @@ enum IconFactory {
                                startAngle: -0.28 * .pi, endAngle: 0.28 * .pi, clockwise: true)
                 }
             }
-        case .heart, .heartSlash:
+        case .heart, .heartSlash, .heartOutline:
             let hp = UIBezierPath()
             hp.move(to: CGPoint(x: 0.50 * s, y: 0.84 * s))
             hp.addCurve(to: CGPoint(x: 0.12 * s, y: 0.38 * s),
@@ -386,7 +407,13 @@ enum IconFactory {
                         controlPoint1: CGPoint(x: 0.88 * s, y: 0.52 * s),
                         controlPoint2: CGPoint(x: 0.78 * s, y: 0.66 * s))
             hp.close()
-            hp.fill()
+            if kind == .heartOutline {
+                hp.lineWidth = lw
+                hp.lineJoinStyle = .round
+                hp.stroke()
+            } else {
+                hp.fill()
+            }
             if kind == .heartSlash {
                 ctx.setBlendMode(.clear)
                 strokePath { sp in
@@ -459,6 +486,70 @@ enum IconFactory {
                 p.move(to: CGPoint(x: 0.20 * s, y: 0.50 * s))
                 p.addLine(to: CGPoint(x: 0.80 * s, y: 0.50 * s))
             }
+        case .lyrics:
+            // Apple Music `quote.bubble` 风格：粗圆角对话框（左下竖直+45°斜边尖角）+ 居中实心双引号
+            strokePath { p in
+                p.lineWidth = max(2.0, s * 0.095)
+                let l = 0.12 * s, r = 0.88 * s, t = 0.16 * s, b = 0.72 * s, cr = 0.15 * s
+                p.move(to: CGPoint(x: l + cr, y: t))
+                p.addLine(to: CGPoint(x: r - cr, y: t))
+                p.addQuadCurve(to: CGPoint(x: r, y: t + cr), controlPoint: CGPoint(x: r, y: t))
+                p.addLine(to: CGPoint(x: r, y: b - cr))
+                p.addQuadCurve(to: CGPoint(x: r - cr, y: b), controlPoint: CGPoint(x: r, y: b))
+                p.addLine(to: CGPoint(x: 0.48 * s, y: b))
+                p.addLine(to: CGPoint(x: 0.30 * s, y: 0.88 * s))
+                p.addLine(to: CGPoint(x: 0.30 * s, y: b))
+                p.addLine(to: CGPoint(x: l + cr, y: b))
+                p.addQuadCurve(to: CGPoint(x: l, y: b - cr), controlPoint: CGPoint(x: l, y: b))
+                p.addLine(to: CGPoint(x: l, y: t + cr))
+                p.addQuadCurve(to: CGPoint(x: l + cr, y: t), controlPoint: CGPoint(x: l, y: t))
+                p.close()
+            }
+            for cx in [CGFloat(0.39), 0.61] {
+                let rad = 0.075 * s
+                let cy = 0.40 * s
+                ctx.fillEllipse(in: CGRect(x: cx * s - rad, y: cy - rad, width: rad * 2, height: rad * 2))
+                let tail = UIBezierPath()
+                tail.move(to: CGPoint(x: cx * s + rad * 0.95, y: cy + rad * 0.10))
+                tail.addCurve(to: CGPoint(x: cx * s - rad * 0.55, y: 0.57 * s),
+                              controlPoint1: CGPoint(x: cx * s + rad * 1.05, y: 0.51 * s),
+                              controlPoint2: CGPoint(x: cx * s + rad * 0.25, y: 0.57 * s))
+                tail.addLine(to: CGPoint(x: cx * s - rad * 0.65, y: 0.525 * s))
+                tail.addCurve(to: CGPoint(x: cx * s + rad * 0.25, y: cy + rad * 0.55),
+                              controlPoint1: CGPoint(x: cx * s - rad * 0.05, y: 0.52 * s),
+                              controlPoint2: CGPoint(x: cx * s + rad * 0.28, y: 0.49 * s))
+                tail.close()
+                tail.fill()
+            }
+        case .queue:
+            fillTriangle(0.14, 0.21, 0.14, 0.45, 0.34, 0.33)
+            strokePath { p in
+                p.lineWidth = max(1.7, s * 0.08)
+                p.move(to: CGPoint(x: 0.44 * s, y: 0.26 * s))
+                p.addLine(to: CGPoint(x: 0.86 * s, y: 0.26 * s))
+                p.move(to: CGPoint(x: 0.44 * s, y: 0.42 * s))
+                p.addLine(to: CGPoint(x: 0.86 * s, y: 0.42 * s))
+                p.move(to: CGPoint(x: 0.14 * s, y: 0.59 * s))
+                p.addLine(to: CGPoint(x: 0.86 * s, y: 0.59 * s))
+                p.move(to: CGPoint(x: 0.14 * s, y: 0.76 * s))
+                p.addLine(to: CGPoint(x: 0.86 * s, y: 0.76 * s))
+            }
+        case .addToEnd:
+            for y in [CGFloat(0.25), 0.48, 0.71] {
+                strokePath { p in
+                    p.move(to: CGPoint(x: 0.14 * s, y: y * s))
+                    p.addLine(to: CGPoint(x: (y > 0.6 ? 0.84 : 0.56) * s, y: y * s))
+                }
+            }
+            fillTriangle(0.68, 0.18, 0.68, 0.52, 0.92, 0.35)
+        case .close:
+            strokePath { p in
+                p.lineWidth = max(1.6, s * 0.10)
+                p.move(to: CGPoint(x: 0.28 * s, y: 0.28 * s))
+                p.addLine(to: CGPoint(x: 0.72 * s, y: 0.72 * s))
+                p.move(to: CGPoint(x: 0.72 * s, y: 0.28 * s))
+                p.addLine(to: CGPoint(x: 0.28 * s, y: 0.72 * s))
+            }
         case .dragHandle:
             for y in [CGFloat(0.32), 0.50, 0.68] {
                 strokePath { p in
@@ -510,11 +601,14 @@ final class SoundWaveIndicatorView: UIView {
         let totalW = barW * 3 + gap * 2
         let startX = (w - totalW) / 2
         let staticRatios: [CGFloat] = [0.42, 0.78, 0.55]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         for (i, bar) in bars.enumerated() {
             let x = startX + CGFloat(i) * (barW + gap) + barW / 2
             bar.position = CGPoint(x: x, y: h)
             bar.bounds = CGRect(x: 0, y: 0, width: barW, height: max(3, h * staticRatios[i]))
         }
+        CATransaction.commit()
         if isAnimating { startAnimations() }
     }
 
@@ -680,6 +774,9 @@ final class ProfileAvatarButton: UIControl {
         initialLabel.isUserInteractionEnabled = false
         imageView.isUserInteractionEnabled = false
 
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = "设置"
         layer.cornerRadius = diameter / 2
         layer.masksToBounds = false
         addSubview(imageView)
@@ -712,11 +809,136 @@ final class ProfileAvatarButton: UIControl {
         }
     }
 
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let dx = max(0, (44 - bounds.width) / 2)
+        let dy = max(0, (44 - bounds.height) / 2)
+        return bounds.insetBy(dx: -dx, dy: -dy).contains(point)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         layer.cornerRadius = bounds.width / 2
         imageView.frame = bounds
         initialLabel.frame = bounds
+    }
+}
+
+// MARK: - 全局轻提示（挂在主窗口顶部，覆盖弹窗且不被键盘遮挡）
+
+enum Toast {
+    private static var current: ToastView?
+    private static var hideWork: DispatchWorkItem?
+
+    static var mainWindow: UIWindow? { return (UIApplication.shared.delegate as? AppDelegate)?.window }
+
+    static func show(_ message: String, retry: (() -> Void)? = nil) {
+        guard let window = mainWindow else { return }
+        hideWork?.cancel()
+        current?.removeFromSuperview()
+
+        let toast = ToastView(message: message, retry: retry)
+        let maxW = min(window.bounds.width - 32, 420)
+        let size = toast.fittingSize(maxWidth: maxW)
+        let top = max(20, window.safeAreaInsets.top) + 10
+        toast.frame = CGRect(x: (window.bounds.width - size.width) / 2, y: top, width: size.width, height: size.height)
+        toast.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleBottomMargin]
+        toast.alpha = 0
+        window.addSubview(toast)
+        current = toast
+        UIView.animate(withDuration: 0.18) { toast.alpha = 1 }
+        UIAccessibility.post(notification: .announcement, argument: message)
+
+        let work = DispatchWorkItem { hide() }
+        hideWork = work
+        var delay: TimeInterval = retry == nil ? 1.8 : 5.0
+        if UIAccessibility.isVoiceOverRunning { delay += 4 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    static func hide() {
+        hideWork?.cancel()
+        hideWork = nil
+        guard let toast = current else { return }
+        current = nil
+        UIView.animate(withDuration: 0.18, animations: { toast.alpha = 0 }, completion: { _ in toast.removeFromSuperview() })
+    }
+}
+
+private final class ToastView: UIView, UIGestureRecognizerDelegate {
+    private let label = UILabel()
+    private let retryButton = UIButton(type: .custom)
+    private let retry: (() -> Void)?
+
+    init(message: String, retry: (() -> Void)?) {
+        self.retry = retry
+        super.init(frame: .zero)
+        backgroundColor = UIColor(white: 0.13, alpha: 0.94)
+        layer.cornerRadius = 12
+        label.text = message
+        label.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        label.textColor = .white
+        label.numberOfLines = 2
+        label.textAlignment = retry == nil ? .center : .left
+        addSubview(label)
+        if retry != nil {
+            retryButton.setTitle("重试", for: .normal)
+            retryButton.setTitleColor(UIColor(red: 1, green: 0.55, blue: 0.6, alpha: 1), for: .normal)
+            retryButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 14)
+            retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
+            addSubview(retryButton)
+            let tap = UITapGestureRecognizer(target: self, action: #selector(dismissTapped))
+            tap.delegate = self
+            addGestureRecognizer(tap)
+        } else {
+            isUserInteractionEnabled = false
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        return !(touch.view?.isDescendant(of: retryButton) ?? false)
+    }
+
+    func fittingSize(maxWidth: CGFloat) -> CGSize {
+        let extra: CGFloat = retry == nil ? 32 : 16 + 76
+        let t = label.sizeThatFits(CGSize(width: maxWidth - extra, height: 60))
+        return CGSize(width: min(maxWidth, ceil(t.width) + extra), height: max(retry == nil ? 40 : 44, ceil(t.height) + 20))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let extra: CGFloat = retry == nil ? 32 : 92
+        label.frame = CGRect(x: 16, y: 0, width: max(0, bounds.width - extra), height: bounds.height)
+        retryButton.frame = CGRect(x: bounds.width - 68, y: 0, width: 60, height: bounds.height)
+    }
+
+    @objc private func retryTapped() {
+        Toast.hide()
+        retry?()
+    }
+
+    @objc private func dismissTapped() { Toast.hide() }
+}
+
+// MARK: - 输入法组字检测（iOS 12 没有 searchTextField，遍历子视图查找）
+
+extension UISearchBar {
+    var mmTextField: UITextField? {
+        func find(_ v: UIView) -> UITextField? {
+            for sub in v.subviews {
+                if let tf = sub as? UITextField { return tf }
+                if let tf = find(sub) { return tf }
+            }
+            return nil
+        }
+        return find(self)
+    }
+
+    /// 拼音等输入法仍在组字时返回 true
+    var mmIsComposing: Bool {
+        guard let tf = mmTextField, let range = tf.markedTextRange else { return false }
+        return tf.position(from: range.start, offset: 0) != nil
     }
 }
 
@@ -734,7 +956,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // 全局导航栏与标签栏外观（关闭毛玻璃，纯色高不透明度）
         Theme.configureNavigationBar(UINavigationBar.appearance())
         UITabBar.appearance().tintColor = Theme.accent
-        UITabBar.appearance().unselectedItemTintColor = Theme.secondaryText
+        UITabBar.appearance().unselectedItemTintColor = Theme.iconSecondary
 
         // 后台音频会话：playback 类别（锁屏/切后台持续播放）
         do {
@@ -750,6 +972,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         ImageDownsampler.shared.scheduleStartupDiskCacheCleanup()
 
         // 纯代码根容器：内部按 userInterfaceIdiom 切换 iPhone 4-Tab / iPad SplitView
+        NotificationCenter.default.addObserver(forName: .mmPlaybackFailed, object: nil, queue: .main) { _ in
+            let title = AudioEngine.shared.currentSong?.title ?? "歌曲"
+            Toast.show("无法播放“\(title)”") { AudioEngine.shared.retryPlayback() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { FavoritesStore.shared.refresh() }
+
         window.rootViewController = MainContainerController()
         window.makeKeyAndVisible()
         return true
