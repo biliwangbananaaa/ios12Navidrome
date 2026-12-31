@@ -924,15 +924,6 @@ private final class SettingsInputCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func updateSelection(selectedIndex: Int, hasPhoto: Bool) {
-        for (i, btn) in swatches.enumerated() {
-            let selected = !hasPhoto && i == selectedIndex
-            btn.layer.borderWidth = selected ? 2.5 : 0
-            btn.layer.borderColor = selected ? Theme.primaryText.cgColor : nil
-            btn.accessibilityTraits = selected ? [.button, .selected] : .button
-        }
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = contentView.bounds.width, h = contentView.bounds.height

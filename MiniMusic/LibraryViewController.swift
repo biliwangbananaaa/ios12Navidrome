@@ -1384,13 +1384,7 @@ final class PlaylistsViewController: UIViewController, UITableViewDataSource, UI
 
     deinit {
         requestTask?.cancel()
-        cancelAllPrefetches()
         NotificationCenter.default.removeObserver(self)
-    }
-
-    private func cancelAllPrefetches() {
-        for (_, token) in prefetchTokens { token.cancel() }
-        prefetchTokens.removeAll(keepingCapacity: false)
     }
 
     override func viewWillAppear(_ animated: Bool) {
